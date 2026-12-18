@@ -23,6 +23,31 @@
       for(const [key,value] of Object.entries(values || {}))if(typeof value==='boolean')features[key]=value;
     }catch{}
   }
+  // The grid starts at document_idle, after the first timeline may have arrived.
+  // Pass only reply/parent IDs, never response bodies or session headers.
+  let gridReady=false;
+  const earlyPairs=new Map();
+  function publishPairs(pairs) {
+    if(pairs.length)document.dispatchEvent(new CustomEvent('bxl-replies',{detail:JSON.stringify(pairs)}));
+  }
+  document.addEventListener('bxl-grid-ready',()=>{
+    gridReady=true;
+    publishPairs([...earlyPairs]);
+    earlyPairs.clear();
+  },{once:true});
+  const timeline=url=>/\/(?:HomeTimeline|HomeLatestTimeline|SearchTimeline|UserTweets|UserTweetsAndReplies|UserMedia|Likes|Bookmarks|BookmarkFolderTimeline|ListLatestTweetsTimeline)$/.test(url.pathname);
+  function readReplies(data) {
+    const stack=[data],pairs=[];
+    while(stack.length){
+      const item=stack.pop();
+      if(!item || typeof item!=='object')continue;
+      const parent=item.legacy?.in_reply_to_status_id_str;
+      if(parent && /^\d+$/.test(parent) && /^\d+$/.test(item.rest_id))pairs.push([item.rest_id,parent]);
+      for(const child of Object.values(item))if(child && typeof child==='object')stack.push(child);
+    }
+    if(gridReady)publishPairs(pairs);
+    else for(const [id,parent] of pairs)earlyPairs.set(id,parent);
+  }
   const originalOpen=XMLHttpRequest.prototype.open;
   const originalHeader=XMLHttpRequest.prototype.setRequestHeader;
   const originalSend=XMLHttpRequest.prototype.send;
@@ -38,14 +63,24 @@
   };
   XMLHttpRequest.prototype.send=function(...args){
     const request=requests.get(this);if(request)remember(request);
+    if(request && timeline(request.url))this.addEventListener?.('loadend',()=>{
+      if(requests.get(this)!==request || this.status!==200)return;
+      try { readReplies(this.responseType==='json'?this.response:JSON.parse(this.responseText)); } catch {}
+    },{once:true});
     return Reflect.apply(originalSend,this,args);
   };
   window.fetch=function(input,...args){
+    let inspect=false;
     try {
       const url=endpoint(typeof input==='string' || input instanceof URL ? String(input) : input?.url);
-      if(url){const request=new Request(input instanceof Request ? input : url.href,args[0]);if(request.method==='GET')remember({url,headers:[...request.headers]});}
+      if(url){const request=new Request(input instanceof Request ? input : url.href,args[0]);if(request.method==='GET'){
+        remember({url,headers:[...request.headers]});
+        inspect=timeline(url);
+      }}
     }catch{}
-    return Reflect.apply(nativeFetch,this,[input,...args]);
+    const response=Reflect.apply(nativeFetch,this,[input,...args]);
+    if(inspect)response.then(r=>r.ok && r.clone().json()).then(readReplies).catch(()=>{});
+    return response;
   };
   const emit=(job,payload)=>{
     if(current===job)document.dispatchEvent(new CustomEvent('bxl-reader-response',{detail:JSON.stringify({token:job.token,...payload})}));

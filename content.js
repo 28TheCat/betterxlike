@@ -6,9 +6,10 @@
     "data-bxl-primary", "data-bxl-grid", "data-bxl-cell", "data-bxl-sidebar",
     "data-bxl-feed", "data-bxl-nav", "data-bxl-layout", "data-bxl-card", "data-bxl-index",
     "data-bxl-profile-header", "data-bxl-profile-cover", "data-bxl-profile-avatar",
-    "data-bxl-profile-overlap"];
+    "data-bxl-profile-overlap", "data-bxl-thread", "data-bxl-thread-hover"];
   const SIDEBAR_CONTENT = '[data-testid="SearchBox_Search_Input"], [data-testid="trend"], [data-testid="UserCell"]';
   const FOLLOW_CONTENT = '[data-testid="UserCell"], [data-testid="whoToFollow"], a[href*="/i/connect_people"]';
+  const LOADING = '[role="progressbar"], [aria-busy="true"]';
   const FOLLOW_TITLES = new Set(["팔로우 추천", "Who to follow", "You might like", "おすすめユーザー"]);
   const ownedElements = new Set();
   // Wait for the saved setting before painting, so disabled users see no flash.
@@ -16,10 +17,11 @@
   let pageModes = BxlPages.normalize();
   let frame = 0;
   let routeTimer = 0;
+  let emptySince = null;
   const routeKey = () => location.pathname + location.search;
   let lastPath = routeKey();
   let collectionPath = routeKey();
-  const layout = new BxlVirtualGrid(mark, schedule);
+  const layout = new BxlVirtualGrid(mark, schedule, new BxlVirtualGrid.MasonryStrategy());
   const videos = new BxlVideoPolicy(() => useGrid() && document.documentElement.getAttribute("data-bxl-path") === routeKey());
 
   // X navigates between pages without reloading the content script.
@@ -45,39 +47,20 @@
     }
   }) : null;
 
-  function actionsCrowded(row) {
-    const bounds = row.getBoundingClientRect();
-    if (!bounds.width) return false;
-    const boxes = [];
-    const range = document.createRange();
-    for (const control of row.querySelectorAll('button, [role="button"], a[href]')) {
-      if (!control.getClientRects().length) continue;
-      // Flex slots can be narrower than their contents. Measure the actual
-      // glyphs (including separators and suffixes) and icon, not the slot.
-      const parts = [...control.querySelectorAll("svg")].map(icon => icon.getBoundingClientRect());
-      const texts = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
-      while (texts.nextNode()) {
-        const node = texts.currentNode;
-        if (!/\p{N}/u.test(node.data) || node.parentElement.closest("svg")) continue;
-        range.selectNodeContents(node);
-        parts.push(...range.getClientRects());
-      }
-      const visible = parts.filter(rect => rect.width > 0);
-      if (visible.length) boxes.push({
-        left: Math.min(...visible.map(rect => rect.left)),
-        right: Math.max(...visible.map(rect => rect.right))
-      });
-    }
-    boxes.sort((a, b) => a.left - b.left);
-    return boxes.some((box, i) => box.left < bounds.left - 1 || box.right > bounds.right + 1 ||
-      (i > 0 && box.left - boxes[i - 1].right < 5));
-  }
+  const shortCount = new Intl.NumberFormat("en", {
+    notation: "compact", maximumFractionDigits: 1, compactDisplay: "short"
+  });
 
-  const shortCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+  function parseCount(raw) {
+    const value = raw.trim().replace(/[\u00a0\u202f\s]/g, "");
+    if (/^\d+$/.test(value)) return Number(value);
+    const grouped = value.match(/^(\d{1,3})(,\d{3})+$/);
+    if (grouped) return Number(value.replace(/,/g, ""));
+    return null;
+  }
 
   function resetActions(row) {
     row.removeAttribute("data-bxl-actions");
-    row.style.removeProperty("--bxl-action-scale");
     for (const label of row.querySelectorAll("[data-bxl-short-count]")) {
       label.removeAttribute("data-bxl-short-count");
     }
@@ -88,9 +71,28 @@
     for (const label of row.querySelectorAll('button span, [role="button"] span, a[href] span')) {
       if (label.childElementCount) continue;
       const raw = label.textContent.trim();
-      if (!/^(?:\d{4,}|\d{1,3}(?:[,\u00a0\u202f ]\d{3})+)$/.test(raw)) continue;
-      const short = shortCount.format(Number(raw.replace(/\D/g, "")));
-      if (short.length < raw.length) label.setAttribute("data-bxl-short-count", short);
+      const count = parseCount(raw);
+      if (count === null) continue;
+      const short = count < 1000 ? String(count) : shortCount.format(count);
+      if (short !== raw) label.setAttribute("data-bxl-short-count", short);
+    }
+  }
+
+  function classifyActions(row) {
+    const narrow = row.getBoundingClientRect().width <= 420;
+    row.toggleAttribute("data-bxl-narrow-actions", narrow);
+    for (const item of row.children) {
+      item.removeAttribute("data-bxl-action-kind");
+      const has = selector => item.matches(selector) || item.querySelector(selector);
+      let kind = null;
+      if (has('[data-testid="reply"]')) kind = "reply";
+      else if (has('[data-testid="retweet"]')) kind = "retweet";
+      else if (has('[data-testid="like"], [data-testid="unlike"]')) kind = "like";
+      else if (has('[data-testid="share"]')) kind = "share";
+      else if (has('[data-testid="bookmark"]')) kind = "bookmark";
+      else if (has('[data-testid="analytics"]') || has('a[href*="/analytics"]')) kind = "analytics";
+      else if (has('[data-testid*="grok" i], [aria-label*="Grok" i], [aria-label*="Ask Grok" i], [title*="Grok" i]')) kind = "grok";
+      if (kind) item.setAttribute("data-bxl-action-kind", kind);
     }
   }
 
@@ -112,28 +114,13 @@
       actionRows.set(row, { width: state?.width, dirty: false });
       resetActions(row);
       pending.push(row);
+      compactActions(row);
+      classifyActions(row);
     }
-    // Batch reads per pass. Try redistributing space before reducing text.
-    for (const mode of ["space", "12", "11", "10"]) {
-      pending = pending.filter(actionsCrowded);
-      if (!pending.length) break;
-      for (const row of pending) row.setAttribute("data-bxl-actions", mode);
-    }
-    const compact = pending.filter(actionsCrowded);
-    compact.forEach(compactActions);
-    // Scale only the items so the gaps and the observed row width stay fixed.
-    const scales = compact.map(row => {
-      const items = [...row.children].filter(item => item.getClientRects().length);
-      const available = row.clientWidth - 5 * (items.length - 1);
-      const needed = items.reduce((sum, item) => sum + item.getBoundingClientRect().width, 0);
-      return available > 0 && needed > available ? (available - 1) / needed : 1;
-    });
-    compact.forEach((row, i) => {
-      if (scales[i] < 1) row.style.setProperty("--bxl-action-scale", String(scales[i]));
-    });
   }
 
   function restore() {
+    emptySince = null;
     fitActions(null);
     videos.clear();
     document.documentElement.removeAttribute(FLAG);
@@ -199,9 +186,28 @@
     }
     const grid = [...candidates].sort((a, b) => b[1] - a[1])[0]?.[0];
     if (!grid) {
+      // X may recycle the entire window between pages. Retain the timeline's
+      // geometry during that handoff, but still restore a real empty state.
+      const previous = layout.grid;
+      if (previous?.dataset.bxlLayout === "virtual" && primary.contains(previous)) {
+        // A recycled tweet wrapper can now contain only the loading controls.
+        // Release its short measurement slot while keeping the placement cache.
+        for (const cell of previous.children) {
+          cell.removeAttribute("data-bxl-cell");
+          cell.removeAttribute("data-bxl-index");
+          cell.removeAttribute("data-bxl-thread");
+        }
+        if (previous.matches(LOADING) || previous.querySelector(LOADING)) {
+          emptySince = null;
+          return;
+        }
+        emptySince ??= performance.now();
+        if (performance.now() - emptySince < 1000) return;
+      }
       if (ownedElements.size) restore();
       return;
     }
+    emptySince = null;
 
     // Remove detached nodes from our bookkeeping, without changing X-owned styles.
     for (const element of ownedElements) {
@@ -326,12 +332,22 @@
       }
     }
     mark(grid, "data-bxl-grid");
-    const cells = [...grid.children];
+    // Leave X's standalone pagination sentinels in their native coordinate
+    // system. Only timeline cells participate in the extension's layout.
+    const cells = [...grid.children].filter(cell => {
+      if (cell.matches('[data-testid="cellInnerDiv"]')) return true;
+      cell.removeAttribute("data-bxl-cell");
+      return false;
+    });
     const recommendations = followRecommendations(cells);
     for (const cell of cells) {
       const tweet = cell.querySelector('article[data-testid="tweet"]');
-      mark(cell, "data-bxl-cell", tweet ? "tweet" : recommendations.has(cell) ? "recommendation" : "other");
-      if (!tweet) cell.removeAttribute("data-bxl-index");
+      const suggestion = recommendations.has(cell) && !cell.matches(LOADING) && !cell.querySelector(LOADING);
+      mark(cell, "data-bxl-cell", tweet ? "tweet" : suggestion ? "recommendation" : "other");
+      if (!tweet) {
+        cell.removeAttribute("data-bxl-index");
+        cell.removeAttribute("data-bxl-thread");
+      }
     }
     layout.update(grid);
     fitActions(grid);
@@ -354,6 +370,13 @@
           (record.attributeName !== "style" || layout.styleChanged(record.target)))) schedule();
     }
   });
+  document.addEventListener("bxl-replies", event => {
+    if (typeof event.detail !== "string" || event.detail.length > 250000) return;
+    try {
+      layout.rememberReplies(JSON.parse(event.detail));
+    } catch { /* Ignore malformed page events. */ }
+  });
+  document.dispatchEvent(new CustomEvent("bxl-grid-ready"));
   addEventListener("popstate", schedule);
   addEventListener("resize", schedule);
   if (window.navigation) window.navigation.addEventListener("navigatesuccess", schedule);
@@ -364,11 +387,11 @@
       characterData: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-testid", "style", "autoplay"]
+      attributeFilter: ["data-testid", "style", "autoplay", "href", "aria-busy", "role"]
     });
     // Fallback for history.pushState() in older Chrome / SPA transitions with no DOM change.
     routeTimer = setInterval(() => {
-      if (lastPath !== routeKey()) schedule();
+      if (lastPath !== routeKey() || (emptySince !== null && performance.now() - emptySince >= 1000)) schedule();
     }, 500);
     schedule();
   }

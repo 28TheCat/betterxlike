@@ -4,11 +4,12 @@ const post=id=>({__typename:'Tweet',rest_id:id,legacy:{full_text:'post',in_reply
 const response=(id,cursor)=>({data:{tweet:post(id),cursor:cursor?{cursorType:'Bottom',value:cursor}:null}});
 function setup(){
  const dom=new JSDOM('<html data-bxl-popup-open><head><script src="https://abs.twimg.com/responsive-web/client-web/main.test.js"></script></head><body><dialog id="bxl-tweet-dialog"></dialog></body></html>',{url:'https://x.com/home',runScripts:'outside-only'});const w=dom.window;
- class XHR {open(){}setRequestHeader(){}send(){}}
+ class XHR extends w.EventTarget {open(){}setRequestHeader(){}send(){}}
  const calls=[],events=[];let translation={translation:'번역된 본문'},root=response('123'),pause=null;
  w.XMLHttpRequest=XHR;w.Request=global.Request;
  w.fetch=async(url,options)=>{
   calls.push({url:String(url),options});
+  if(String(url).endsWith('/Likes'))return new Response(JSON.stringify(root));
   if(String(url).startsWith('https://abs.twimg.com/'))return {ok:true,text:async()=>['TweetDetail','TweetResultByRestId'].map(name=>'queryId:"current-'+name+'",operationName:"'+name+'",operationType:"query",metadata:{featureSwitches:["known_feature","longform_notetweets_consumption_enabled"],fieldToggles:["withArticlePlainText"]}').join('')};
   const value=String(url).includes('/translation/service/translateTweet')?translation:root;
   if(pause)await pause;
@@ -18,10 +19,28 @@ function setup(){
  w.eval(fs.readFileSync('tweet-data.js','utf8'));w.eval(fs.readFileSync('tweet-source-main.js','utf8'));
  const send=message=>w.document.dispatchEvent(new w.CustomEvent('bxl-reader-request',{detail:JSON.stringify({token:'test',...message})}));
  const session=(url='https://x.com/i/api/graphql/hash/HomeTimeline?features=%7B%22known_feature%22%3Atrue%7D',method='GET')=>{
-  const x=new w.XMLHttpRequest();x.open(method,url);x.setRequestHeader('Authorization','test-only-token');x.setRequestHeader('x-csrf-token','test-only-csrf');x.setRequestHeader('x-client-transaction-id','do-not-replay');x.send();
+  const x=new w.XMLHttpRequest();x.open(method,url);x.setRequestHeader('Authorization','test-only-token');x.setRequestHeader('x-csrf-token','test-only-csrf');x.setRequestHeader('x-client-transaction-id','do-not-replay');x.send();return x;
  };
  return {w,calls,events,send,session,setTranslation:value=>translation=value,setRoot:value=>root=value,setPause:value=>pause=value,close:()=>w.close()};
 }
+test('timeline bridge buffers only reply IDs until the grid starts, without additional reads',async t=>{
+ const p=setup();t.after(p.close);
+ const pairs=[];
+ p.w.document.addEventListener('bxl-replies',e=>pairs.push(...JSON.parse(e.detail)));
+ const xhr=p.session();
+ xhr.status=200;xhr.responseText=JSON.stringify(response('456'));
+ xhr.dispatchEvent(new p.w.Event('loadend'));
+ assert.deepEqual(pairs,[]);
+ p.w.document.dispatchEvent(new p.w.Event('bxl-grid-ready'));
+ assert.deepEqual(pairs,[['456','123']]);
+ assert.equal(p.calls.length,0);
+ p.setRoot(response('789'));
+ const original=await p.w.fetch('https://x.com/i/api/graphql/hash/Likes');
+ assert.deepEqual(await original.json(),response('789'));
+ await tick();
+ assert.deepEqual(pairs,[['456','123'],['789','123']]);
+ assert.equal(p.calls.length,1);
+});
 test('cold grid start fetches only the focal post and never fetches replies',async t=>{
  const p=setup();t.after(p.close);p.session();p.setRoot({data:{tweet:post('123'),reply:post('456')}});p.send({type:'open',id:'123'});await tick();
  assert.equal(p.calls.length,2);assert.equal(p.calls[0].options.credentials,'omit');assert.equal(p.calls[0].options.headers,undefined);

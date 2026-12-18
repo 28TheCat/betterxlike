@@ -126,6 +126,25 @@ html[data-bxl-active] [data-bxl-profile-overlap] {
   margin-top: max(-72.5px, -12.5cqw) !important;
 }
 
+html[data-bxl-active] [data-bxl-layout="masonry"] {
+  position: relative !important;
+  display: block !important;
+  height: var(--bxl-height) !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+}
+
+html[data-bxl-active] [data-bxl-layout="masonry"] > [data-bxl-cell] {
+  position: absolute !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  inset: var(--bxl-top, 0px) auto auto var(--bxl-left) !important;
+  width: var(--bxl-width) !important;
+  transform: none !important;
+}
+
 /* Only ordinary, non-virtual lists use CSS Grid. */
 html[data-bxl-active] [data-bxl-layout="flow"] {
   display: grid !important;
@@ -134,7 +153,7 @@ html[data-bxl-active] [data-bxl-layout="flow"] {
   gap: 16px !important;
   height: auto !important;
   min-height: 0 !important;
-  padding: 0 16px 32px !important;
+  padding: 0 var(--bxl-padding, 16px) 32px !important;
 }
 
 html[data-bxl-active] [data-bxl-layout="flow"] > [data-bxl-cell] {
@@ -189,8 +208,18 @@ html[data-bxl-active] [data-bxl-layout="virtual"] > [data-bxl-cell] > * {
   pointer-events: auto !important;
 }
 
-html[data-bxl-active] [data-bxl-layout="virtual"] [data-bxl-card] {
+html[data-bxl-active] [data-bxl-layout="virtual"] > [data-bxl-cell] > [data-bxl-card] {
   transform: translateY(var(--bxl-rise, 0px)) !important;
+}
+
+/* Keep sibling controls (e.g. retry) together with the first loading element. */
+html[data-bxl-active] [data-bxl-layout="virtual"] > [data-bxl-cell="other"] > :not(:first-child) {
+  translate: 0 var(--bxl-notice-rise, 0px);
+}
+
+/* Measure the full card width, including its border. */
+html[data-bxl-active] [data-bxl-cell="tweet"] {
+  container: bxl-card / inline-size;
 }
 
 html[data-bxl-active] [data-bxl-cell="tweet"] > [data-bxl-card] {
@@ -199,7 +228,40 @@ html[data-bxl-active] [data-bxl-cell="tweet"] > [data-bxl-card] {
   border-radius: 16px !important;
 }
 
+html[data-bxl-active] [data-bxl-layout="flow"] > [data-bxl-cell="tweet"][data-bxl-thread] {
+  margin-top: var(--bxl-thread-offset, 0px) !important;
+}
+
+html[data-bxl-active] [data-bxl-cell][data-bxl-thread]:not([data-bxl-thread="first"]) > [data-bxl-card] {
+  border-top: 0 !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+html[data-bxl-active] [data-bxl-cell][data-bxl-thread]:not([data-bxl-thread="last"]) > [data-bxl-card] {
+  border-bottom: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+/* Replace X's individual post tint with one background across the thread. */
+@media (any-hover: hover) {
+  html[data-bxl-active] [data-bxl-thread] > [data-bxl-card] article[data-testid="tweet"] {
+    background-color: transparent !important;
+  }
+
+  html[data-bxl-active] [data-bxl-thread] > [data-bxl-card] {
+    background-color: transparent !important;
+    transition: background-color 150ms ease-out;
+  }
+
+  html[data-bxl-active] [data-bxl-thread] > [data-bxl-card][data-bxl-thread-hover] {
+    background-color: color-mix(in srgb, currentColor 4%, transparent) !important;
+  }
+}
+
 html[data-bxl-active] [data-bxl-tail] {
+  flex: none;
   height: var(--bxl-tail-height, 0px);
   pointer-events: none;
 }
@@ -211,6 +273,23 @@ html[data-bxl-active] [data-bxl-cell="tweet"] article[data-testid="tweet"] {
   height: auto !important;
   border-bottom: none !important;
   padding-inline: 12px !important;
+}
+
+@container bxl-card (width < 360px) {
+  article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]) {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+
+  /* Reserve X's 20px line at 15px text, even if the name node is absent. */
+  article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]) > :first-child:not(:only-child),
+  article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]):has(> :only-child time)::before {
+    min-height: calc(4em / 3) !important;
+  }
+
+  article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]):has(> :only-child time)::before {
+    content: "";
+  }
 }
 
 html[data-bxl-active] [data-bxl-cell="tweet"] [data-testid="tweetText"] {
@@ -236,18 +315,10 @@ html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions] > * {
   width: max-content !important;
 }
 
-[data-bxl-actions="12"] { --bxl-count-size: 12px; }
-[data-bxl-actions="11"] { --bxl-count-size: 11px; }
-[data-bxl-actions="10"], [data-bxl-actions="compact"] { --bxl-count-size: 10px; }
-
-html[data-bxl-active] [data-bxl-actions]:not([data-bxl-actions="space"])
-  :is(button, [role="button"], a) :is(span, [data-testid="app-text-transition-container"]) {
-  font-size: var(--bxl-count-size) !important;
-}
-
-html[data-bxl-active] [data-bxl-actions]:not([data-bxl-actions="space"])
-  [data-testid="app-text-transition-container"] {
-  padding-inline: 2px !important;
+html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="bookmark"],
+html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="analytics"],
+html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="grok"] {
+  display: none !important;
 }
 
 html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] {
@@ -255,18 +326,16 @@ html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] {
 }
 
 html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] > * {
-  transform: scale(var(--bxl-action-scale, 1)) !important;
-  transform-origin: center right !important;
   min-width: 0 !important;
 }
 
-html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] :is(button, [role="button"], a) span[data-bxl-short-count] {
+html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions] :is(button, [role="button"], a) span[data-bxl-short-count] {
   font-size: 0 !important;
 }
 
-[data-bxl-actions="compact"] [data-bxl-short-count]::after {
+html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions] [data-bxl-short-count]::after {
   content: attr(data-bxl-short-count);
-  font-size: 10px;
+  font-size: inherit;
   white-space: nowrap;
 }
 
@@ -277,6 +346,7 @@ html[data-bxl-active] [data-bxl-layout="flow"] > [data-bxl-cell="other"] {
 
 /* Inline follow suggestions interrupt rows. Preserve the React-owned cell and
    its native Y offset, but let X measure zero height for this hidden module. */
+html[data-bxl-active] [data-bxl-layout="masonry"] > [data-bxl-cell="recommendation"],
 html[data-bxl-active] [data-bxl-layout="flow"] > [data-bxl-cell="recommendation"] {
   display: none !important;
 }
