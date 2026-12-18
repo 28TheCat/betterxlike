@@ -4,8 +4,75 @@
 (() => {
   "use strict";
 
+  // Strategies receive measured records in timeline order. Assign column, slot
+  // and rise to tweets, rise to notices, and return the trailing space in px.
+  class RowGridStrategy {
+    constructor() {
+      this.rows = new Map();
+      this.reset();
+    }
+
+    reset() {
+      this.rows.clear();
+      this.columns = 0;
+    }
+
+    plan({ records, tweets, columns, indices, positions, heights }) {
+      const first = tweets[0];
+      const dirtyRows = new Set();
+      for (const record of tweets) {
+        record.column = ((record.index % columns) + columns) % columns;
+        record.row = Math.floor(record.index / columns);
+        if (record.heightChanged) dirtyRows.add(record.row);
+      }
+      // Include cached peers that are currently unmounted, while allowing a row
+      // to shrink again when media collapses or its visible cards become shorter.
+      if (this.columns !== columns) {
+        this.rows.clear();
+        for (const [key, index] of indices) {
+          const height = heights.get(key);
+          if (height) {
+            const row = Math.floor(index / columns);
+            this.rows.set(row, Math.max(this.rows.get(row) || 0, height));
+          }
+        }
+        this.columns = columns;
+      } else for (const row of dirtyRows) {
+        let height = 0;
+        for (let column = 0; column < columns; column++) {
+          const key = positions.get(row * columns + column);
+          height = Math.max(height, heights.get(key) || 0);
+        }
+        this.rows.set(row, height);
+      }
+      let expectedTop = records[0]?.rect.top || 0;
+      const slotHeight = record => Math.ceil(((this.rows.get(record.row) || 320) + 16) / columns);
+      // A mounted window can begin with feedback partway through a cached row.
+      let pending = first?.column ? (columns - first.column) * slotHeight(first) : 0;
+      let deferredHeight = 0;
+      for (const record of records) {
+        const correction = record.rect.width > 0 ? expectedTop - record.rect.top : 0;
+        if (record.article) {
+          const slot = slotHeight(record);
+          record.slot = slot;
+          record.rise = correction - record.column * slot - deferredHeight;
+          expectedTop += slot;
+          pending = (columns - 1 - record.column) * slot;
+          if (!pending) deferredHeight = 0;
+        } else {
+          // Full-width feedback belongs below the entire row. Its native height
+          // advances later rows, but must not push down peers in this one.
+          if (pending) deferredHeight += record.rect.height;
+          record.rise = correction + pending;
+          expectedTop += record.rect.height;
+        }
+      }
+      return pending;
+    }
+  }
+
   class VirtualGrid {
-    constructor(mark, schedule) {
+    constructor(mark, schedule, strategy = new RowGridStrategy()) {
       this.mark = mark;
       this.schedule = schedule;
       this.styles = new Map();
@@ -19,10 +86,20 @@
       this.positions = new Map();
       this.orders = new WeakMap();
       this.heights = new Map();
-      this.rows = new Map();
-      this.columns = 0;
+      this.strategy = strategy;
       this.nextIndex = 0;
       this.tail = null;
+    }
+
+    get rows() {
+      return this.strategy.rows;
+    }
+
+    setStrategy(strategy) {
+      if (strategy === this.strategy) return;
+      strategy.reset();
+      this.strategy = strategy;
+      this.schedule();
     }
 
     nativeStyle(element) {
@@ -79,8 +156,7 @@
       this.indices = new Map();
       this.positions.clear();
       this.heights.clear();
-      this.rows.clear();
-      this.columns = 0;
+      this.strategy.reset();
       this.nextIndex = 0;
     }
 
@@ -122,7 +198,7 @@
       }
       this.positions = new Map([...this.indices].map(([key, index]) => [index, key]));
       this.nextIndex += amount;
-      this.columns = 0;
+      this.strategy.reset();
     }
 
     order(tweets) {
@@ -136,7 +212,7 @@
           this.indices.set(record.key, slots[index]);
           this.positions.set(slots[index], record.key);
         });
-        this.columns = 0;
+        this.strategy.reset();
       }
       let previous;
       for (let i = 0; i < tweets.length;) {
@@ -186,7 +262,7 @@
       tweets.forEach((record, index) => this.indices.set(record.key, start + index));
       this.positions = new Map([...this.indices].map(([key, index]) => [index, key]));
       this.nextIndex -= removed;
-      this.columns = 0;
+      this.strategy.reset();
     }
 
     atNativeStart(cell) {
@@ -267,12 +343,10 @@
         this.indices = new Map();
         this.positions.clear();
         this.heights.clear();
-        this.rows.clear();
-        this.columns = 0;
+        this.strategy.reset();
         this.nextIndex = 0;
       }
       this.order(tweets);
-      const dirtyRows = new Set();
       for (const record of records) {
         if (!record.article) {
           this.set(record.cell, "--bxl-width", `${width - 32}px`);
@@ -280,65 +354,29 @@
           continue;
         }
         record.index = this.indices.get(record.key);
-        record.column = ((record.index % columns) + columns) % columns;
-        record.row = Math.floor(record.index / columns);
         this.mark(record.cell, "data-bxl-index", String(record.index));
         this.set(record.cell, "--bxl-width", `${cardWidth}px`);
-        this.set(record.cell, "--bxl-left", `${16 + record.column * (cardWidth + 16)}px`);
       }
       // Read the natural card height after assigning its column width. The card
       // never gets a fixed height, so late images/video/text can resize it.
       for (const record of tweets) {
         const height = record.card?.getBoundingClientRect().height || record.card?.scrollHeight || 320;
-        if (this.heights.get(record.key) !== height) dirtyRows.add(record.row);
+        record.height = height;
+        record.heightChanged = this.heights.get(record.key) !== height;
         this.heights.set(record.key, height);
       }
-      // Include cached peers that are currently unmounted, while allowing a row
-      // to shrink again when media collapses or its visible cards become shorter.
-      if (this.columns !== columns) {
-        this.rows.clear();
-        for (const [key, index] of this.indices) {
-          const height = this.heights.get(key);
-          if (height) {
-            const row = Math.floor(index / columns);
-            this.rows.set(row, Math.max(this.rows.get(row) || 0, height));
-          }
-        }
-        this.columns = columns;
-      } else for (const row of dirtyRows) {
-        let height = 0;
-        for (let column = 0; column < columns; column++) {
-          const key = this.positions.get(row * columns + column);
-          height = Math.max(height, this.heights.get(key) || 0);
-        }
-        this.rows.set(row, height);
-      }
-      // X can remount cells with cached Y offsets and publish new offsets later
-      // than our ResizeObserver update. Align against the actual mounted slots,
-      // rather than assuming their native offsets already sum to the new sizes.
-      // Read all rectangles before writing slot heights to avoid mixed geometry.
+      // Measure all native slots before applying the strategy's offsets.
       for (const record of records) record.rect = record.cell.getBoundingClientRect();
-      let expectedTop = records[0]?.rect.top || 0;
-      const slotHeight = record => Math.ceil(((this.rows.get(record.row) || 320) + 16) / columns);
-      // A mounted window can begin with feedback partway through a cached row.
-      let pending = first?.column ? (columns - first.column) * slotHeight(first) : 0;
-      let deferredHeight = 0;
+      const pending = this.strategy.plan({
+        records, tweets, columns, cardWidth,
+        indices: this.indices, positions: this.positions, heights: this.heights
+      });
       for (const record of records) {
-        const correction = record.rect.width > 0 ? expectedTop - record.rect.top : 0;
         if (record.article) {
-          const slot = slotHeight(record);
-          this.set(record.cell, "--bxl-slot-height", `${slot}px`);
-          this.set(record.card, "--bxl-rise", `${correction - record.column * slot - deferredHeight}px`);
-          expectedTop += slot;
-          pending = (columns - 1 - record.column) * slot;
-          if (!pending) deferredHeight = 0;
-        } else {
-          // Full-width feedback belongs below the entire row. Its native height
-          // advances later rows, but must not push down peers in this one.
-          if (pending) deferredHeight += record.rect.height;
-          if (record.card) this.set(record.card, "--bxl-rise", `${correction + pending}px`);
-          expectedTop += record.rect.height;
+          this.set(record.cell, "--bxl-left", `${16 + record.column * (cardWidth + 16)}px`);
+          this.set(record.cell, "--bxl-slot-height", `${record.slot}px`);
         }
+        if (record.card) this.set(record.card, "--bxl-rise", `${record.rise}px`);
         this.signatures.set(record.cell, this.nativeStyle(record.cell));
         if (record.card) this.signatures.set(record.card, this.nativeStyle(record.card));
       }
@@ -355,5 +393,6 @@
       this.signatures.set(grid, this.nativeStyle(grid));
     }
   }
+  VirtualGrid.RowGridStrategy = RowGridStrategy;
   globalThis.BxlVirtualGrid = VirtualGrid;
 })();
