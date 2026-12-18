@@ -6,7 +6,7 @@
     "data-bxl-primary", "data-bxl-grid", "data-bxl-cell", "data-bxl-sidebar",
     "data-bxl-feed", "data-bxl-nav", "data-bxl-layout", "data-bxl-card", "data-bxl-index",
     "data-bxl-profile-header", "data-bxl-profile-cover", "data-bxl-profile-avatar",
-    "data-bxl-profile-overlap", "data-bxl-thread"];
+    "data-bxl-profile-overlap", "data-bxl-thread", "data-bxl-thread-hover", "data-bxl-author"];
   const SIDEBAR_CONTENT = '[data-testid="SearchBox_Search_Input"], [data-testid="trend"], [data-testid="UserCell"]';
   const FOLLOW_CONTENT = '[data-testid="UserCell"], [data-testid="whoToFollow"], a[href*="/i/connect_people"]';
   const LOADING = '[role="progressbar"], [aria-busy="true"]';
@@ -357,18 +357,45 @@
       return false;
     });
     const recommendations = followRecommendations(cells);
+    const authors = new Map();
     for (const cell of cells) {
       const tweet = cell.querySelector('article[data-testid="tweet"]');
       const suggestion = recommendations.has(cell) && !cell.matches(LOADING) && !cell.querySelector(LOADING);
       mark(cell, "data-bxl-cell", tweet ? "tweet" : suggestion ? "recommendation" : "other");
+      if (tweet) collectAuthor(tweet, authors);
       if (!tweet) {
         cell.removeAttribute("data-bxl-index");
         cell.removeAttribute("data-bxl-thread");
       }
     }
+    for (const element of ownedElements) {
+      if (!authors.has(element)) element.removeAttribute("data-bxl-author");
+    }
+    for (const [element, role] of authors) mark(element, "data-bxl-author", role);
     layout.update(grid);
     fitActions(grid);
     videos.update(grid);
+  }
+
+  // X can wrap the byline separately from the menu. Expose both to one
+  // grid without moving React nodes or replacing their links.
+  function collectAuthor(tweet, authors) {
+    const byline = tweet.querySelector('[data-testid="User-Name"]');
+    if (!byline || tweet.contains(byline.closest('[role="link"]'))) return;
+    const menu = tweet.querySelector('[data-testid="caret"]');
+    if (!menu || byline.contains(menu)) return;
+    const [name, meta] = byline.children;
+    if (!name || !meta?.querySelector('time') || byline.children.length !== 2) return;
+    let branch = byline;
+    while (branch.parentElement && !branch.parentElement.contains(menu)) branch = branch.parentElement;
+    const header = branch.parentElement;
+    if (!header || header === tweet || header.querySelector('[data-testid="tweetText"], [data-testid="Tweet-User-Avatar"]')) return;
+    authors.set(header, 'header');
+    for (let node = byline; node !== header; node = node.parentElement) {
+      authors.set(node, 'wrapper');
+    }
+    authors.set(name, 'name');
+    authors.set(meta, 'meta');
   }
 
   function schedule() {

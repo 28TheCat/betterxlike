@@ -188,6 +188,13 @@
       this.orders = new WeakMap();
       this.parents = new Map();
       this.threads = new Map();
+      this.hoverGroups = new WeakMap();
+      this.hoveredGroup = null;
+      this.onThreadPointer = event => {
+        if (event.pointerType === "touch") return;
+        const target = event.type === "pointerout" ? event.relatedTarget : event.target;
+        this.highlightThread(target?.closest?.("[data-bxl-card]"));
+      };
       this.heights = new Map();
       this.strategy = strategy;
       this.nextIndex = 0;
@@ -245,7 +252,19 @@
       this.observed.delete(element);
     }
 
+    highlightThread(card) {
+      const next = this.hoverGroups.get(card) || null;
+      if (next === this.hoveredGroup) return;
+      for (const member of this.hoveredGroup || []) {
+        if (!next?.includes(member)) member.removeAttribute("data-bxl-thread-hover");
+      }
+      for (const member of next || []) this.mark(member, "data-bxl-thread-hover");
+      this.hoveredGroup = next;
+    }
+
     suspend() {
+      this.highlightThread(null);
+      this.hoverGroups = new WeakMap();
       this.resize?.disconnect();
       this.observed.clear();
       this.measuredCards = new WeakMap();
@@ -273,6 +292,8 @@
     }
 
     clear() {
+      this.grid?.removeEventListener("pointerover", this.onThreadPointer, true);
+      this.grid?.removeEventListener("pointerout", this.onThreadPointer, true);
       if (this.grid) this.orders.set(this.grid, { indices: this.indices, nextIndex: this.nextIndex });
       this.suspend();
       for (const element of [...this.styles.keys()]) this.release(element);
@@ -409,24 +430,70 @@
       if (changed) this.schedule();
     }
 
-    // Keep React's cells intact. Only adjacent, directly linked posts share
-    // a planning record. Notices, pinned copies and unknown IDs break a chain.
+    // X can mount a cached timeline without sending its reply IDs again.
+    // Compare each connector with its own avatar, since the cards can already
+    // be in different columns. A single line is not enough to join two posts.
+    connectors(record) {
+      if (record.lines) return record.lines;
+      const lines = record.lines = { above: false, below: false };
+      const avatar = record.article.querySelector(
+        '[data-testid^="UserAvatar-Container-"], [data-testid="Tweet-User-Avatar"] img, img[src*="/profile_images/"]'
+      ) || record.article.querySelector('[data-testid="Tweet-User-Avatar"]');
+      if (!avatar) return lines;
+      const face = avatar.getBoundingClientRect();
+      if (face.width < 16 || face.height < 16) return lines;
+      const box = record.card.getBoundingClientRect();
+      const center = face.left + face.width / 2;
+      for (const line of record.card.querySelectorAll('div:empty, span:empty')) {
+        const rect = line.getBoundingClientRect();
+        if (rect.width < 1 || rect.width > 4 || rect.height < 4 ||
+            Math.abs(rect.left + rect.width / 2 - center) > 2) continue;
+        const style = getComputedStyle(line);
+        if (style.visibility === "hidden" || style.opacity === "0" ||
+            (style.backgroundColor === "rgba(0, 0, 0, 0)" && !parseFloat(style.borderInlineStartWidth))) continue;
+        if (rect.top <= box.top + 4 && Math.abs(rect.bottom - face.top) <= 10) lines.above = true;
+        if (rect.bottom >= box.bottom - 4 && Math.abs(rect.top - face.bottom) <= 10) lines.below = true;
+      }
+      return lines;
+    }
+
+    linked(previous, record) {
+      if (!previous?.article || !record.article) return false;
+      const id = record.key.match(/^(?:tweet|context):(\d+)/)?.[1];
+      const before = previous.key.match(/^(?:tweet|context):(\d+)/)?.[1];
+      if (id && id === before) return false;
+      const parent = this.parents.get(id);
+      if (parent && before && parent !== before) return false;
+      if (parent && parent === before && previous.key === 'tweet:' + before && record.key === 'tweet:' + id) return true;
+      return this.connectors(record).above && this.connectors(previous).below;
+    }
+
+    // Keep React's cells intact. Only adjacent posts share a planning record.
     group(records, virtual) {
       const groups = [];
+      this.hoverGroups = new WeakMap();
+      let hoveredCard;
       const mounted = new Set(records.map(record => record.key));
       let previous;
       for (const record of records) {
-        const id = record.key?.match(/^tweet:(\d+)$/)?.[1];
-        if (id && previous && this.parents.get(id) === previous) {
+        if (this.linked(previous, record)) {
           groups.at(-1).members.push(record);
         } else {
           groups.push({ ...record, members: [record] });
         }
-        previous = id;
+        previous = record;
       }
       for (const group of groups) {
         if (!group.article) continue;
         const members = group.members;
+        // X owns each post's click targets. Share only the visual hover state.
+        if (members.length > 1) {
+          const cards = members.map(member => member.card);
+          for (const card of cards) {
+            this.hoverGroups.set(card, cards);
+            if (card.matches(":hover")) hoveredCard = card;
+          }
+        }
         const keys = members.map(m => m.key);
         // A virtual window can start/end inside a previously measured chain.
         const cached = virtual && this.threads.get(group.key);
@@ -454,10 +521,13 @@
           for (const key of group.keys) this.threads.set(key, entry);
         }
         members.forEach((m, i) => {
+          const oldPosition = m.cell.getAttribute("data-bxl-thread");
           if (members.length > 1) this.mark(m.cell, "data-bxl-thread", !i ? "first" : i === members.length - 1 ? "last" : "middle");
           else m.cell.removeAttribute("data-bxl-thread");
+          if (oldPosition !== m.cell.getAttribute("data-bxl-thread")) this.measuredCards.delete(m.card);
         });
       }
+      this.highlightThread(hoveredCard);
       return groups;
     }
 
@@ -508,6 +578,8 @@
       if (grid !== this.grid) {
         this.clear();
         this.grid = grid;
+        grid?.addEventListener("pointerover", this.onThreadPointer, true);
+        grid?.addEventListener("pointerout", this.onThreadPointer, true);
         const saved = grid && this.orders.get(grid);
         if (saved) {
           this.indices = saved.indices;
