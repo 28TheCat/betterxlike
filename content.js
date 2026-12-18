@@ -6,7 +6,7 @@
     "data-bxl-primary", "data-bxl-grid", "data-bxl-cell", "data-bxl-sidebar",
     "data-bxl-feed", "data-bxl-nav", "data-bxl-layout", "data-bxl-card", "data-bxl-index",
     "data-bxl-profile-header", "data-bxl-profile-cover", "data-bxl-profile-avatar",
-    "data-bxl-profile-overlap", "data-bxl-thread", "data-bxl-thread-hover", "data-bxl-author"];
+    "data-bxl-profile-overlap", "data-bxl-thread", "data-bxl-thread-hover"];
   const SIDEBAR_CONTENT = '[data-testid="SearchBox_Search_Input"], [data-testid="trend"], [data-testid="UserCell"]';
   const FOLLOW_CONTENT = '[data-testid="UserCell"], [data-testid="whoToFollow"], a[href*="/i/connect_people"]';
   const LOADING = '[role="progressbar"], [aria-busy="true"]';
@@ -47,34 +47,6 @@
     }
   }) : null;
 
-  function actionsCrowded(row) {
-    const bounds = row.getBoundingClientRect();
-    if (!bounds.width) return false;
-    const boxes = [];
-    const range = document.createRange();
-    for (const control of row.querySelectorAll('button, [role="button"], a[href]')) {
-      if (!control.getClientRects().length) continue;
-      // Flex slots can be narrower than their contents. Measure the actual
-      // glyphs (including separators and suffixes) and icon, not the slot.
-      const parts = [...control.querySelectorAll("svg")].map(icon => icon.getBoundingClientRect());
-      const texts = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
-      while (texts.nextNode()) {
-        const node = texts.currentNode;
-        if (!/\p{N}/u.test(node.data) || node.parentElement.closest("svg")) continue;
-        range.selectNodeContents(node);
-        parts.push(...range.getClientRects());
-      }
-      const visible = parts.filter(rect => rect.width > 0);
-      if (visible.length) boxes.push({
-        left: Math.min(...visible.map(rect => rect.left)),
-        right: Math.max(...visible.map(rect => rect.right))
-      });
-    }
-    boxes.sort((a, b) => a.left - b.left);
-    return boxes.some((box, i) => box.left < bounds.left - 1 || box.right > bounds.right + 1 ||
-      (i > 0 && box.left - boxes[i - 1].right < 5));
-  }
-
   const shortCount = new Intl.NumberFormat("en", {
     notation: "compact", maximumFractionDigits: 1, compactDisplay: "short"
   });
@@ -89,8 +61,6 @@
 
   function resetActions(row) {
     row.removeAttribute("data-bxl-actions");
-    row.style.removeProperty("--bxl-action-inset");
-    row.style.removeProperty("--bxl-action-scale");
     for (const label of row.querySelectorAll("[data-bxl-short-count]")) {
       label.removeAttribute("data-bxl-short-count");
     }
@@ -105,6 +75,24 @@
       if (count === null) continue;
       const short = count < 1000 ? String(count) : shortCount.format(count);
       if (short !== raw) label.setAttribute("data-bxl-short-count", short);
+    }
+  }
+
+  function classifyActions(row) {
+    const narrow = row.getBoundingClientRect().width <= 420;
+    row.toggleAttribute("data-bxl-narrow-actions", narrow);
+    for (const item of row.children) {
+      item.removeAttribute("data-bxl-action-kind");
+      const has = selector => item.matches(selector) || item.querySelector(selector);
+      let kind = null;
+      if (has('[data-testid="reply"]')) kind = "reply";
+      else if (has('[data-testid="retweet"]')) kind = "retweet";
+      else if (has('[data-testid="like"], [data-testid="unlike"]')) kind = "like";
+      else if (has('[data-testid="share"]')) kind = "share";
+      else if (has('[data-testid="bookmark"]')) kind = "bookmark";
+      else if (has('[data-testid="analytics"]') || has('a[href*="/analytics"]')) kind = "analytics";
+      else if (has('[data-testid*="grok" i], [aria-label*="Grok" i], [aria-label*="Ask Grok" i], [title*="Grok" i]')) kind = "grok";
+      if (kind) item.setAttribute("data-bxl-action-kind", kind);
     }
   }
 
@@ -127,24 +115,8 @@
       resetActions(row);
       pending.push(row);
       compactActions(row);
+      classifyActions(row);
     }
-    // Batch reads per pass. Try redistributing space before reducing text.
-    for (const mode of ["space", "12", "11", "10"]) {
-      pending = pending.filter(actionsCrowded);
-      if (!pending.length) break;
-      for (const row of pending) row.setAttribute("data-bxl-actions", mode);
-    }
-    const compact = pending.filter(actionsCrowded);
-    // Scale only the items so the gaps and the observed row width stay fixed.
-    const scales = compact.map(row => {
-      const items = [...row.children].filter(item => item.getClientRects().length);
-      const available = row.clientWidth - 5 * (items.length - 1);
-      const needed = items.reduce((sum, item) => sum + item.getBoundingClientRect().width, 0);
-      return available > 0 && needed > available ? (available - 1) / needed : 1;
-    });
-    compact.forEach((row, i) => {
-      if (scales[i] < 1) row.style.setProperty("--bxl-action-scale", String(scales[i]));
-    });
   }
 
   function restore() {
@@ -368,45 +340,18 @@
       return false;
     });
     const recommendations = followRecommendations(cells);
-    const authors = new Map();
     for (const cell of cells) {
       const tweet = cell.querySelector('article[data-testid="tweet"]');
       const suggestion = recommendations.has(cell) && !cell.matches(LOADING) && !cell.querySelector(LOADING);
       mark(cell, "data-bxl-cell", tweet ? "tweet" : suggestion ? "recommendation" : "other");
-      if (tweet) collectAuthor(tweet, authors);
       if (!tweet) {
         cell.removeAttribute("data-bxl-index");
         cell.removeAttribute("data-bxl-thread");
       }
     }
-    for (const element of ownedElements) {
-      if (!authors.has(element)) element.removeAttribute("data-bxl-author");
-    }
-    for (const [element, role] of authors) mark(element, "data-bxl-author", role);
     layout.update(grid);
     fitActions(grid);
     videos.update(grid);
-  }
-
-  // X can wrap the byline separately from the menu. Expose both to one
-  // grid without moving React nodes or replacing their links.
-  function collectAuthor(tweet, authors) {
-    const byline = tweet.querySelector('[data-testid="User-Name"]');
-    if (!byline || tweet.contains(byline.closest('[role="link"]'))) return;
-    const menu = tweet.querySelector('[data-testid="caret"]');
-    if (!menu || byline.contains(menu)) return;
-    const [name, meta] = byline.children;
-    if (!name || !meta?.querySelector('time') || byline.children.length !== 2) return;
-    let branch = byline;
-    while (branch.parentElement && !branch.parentElement.contains(menu)) branch = branch.parentElement;
-    const header = branch.parentElement;
-    if (!header || header === tweet || header.querySelector('[data-testid="tweetText"], [data-testid="Tweet-User-Avatar"]')) return;
-    authors.set(header, 'header');
-    for (let node = byline; node !== header; node = node.parentElement) {
-      authors.set(node, 'wrapper');
-    }
-    authors.set(name, 'name');
-    authors.set(meta, 'meta');
   }
 
   function schedule() {
