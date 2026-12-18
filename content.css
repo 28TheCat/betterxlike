@@ -126,6 +126,21 @@ html[data-bxl-active] [data-bxl-profile-overlap] {
   margin-top: max(-72.5px, -12.5cqw) !important;
 }
 
+html[data-bxl-active] [data-bxl-layout="masonry"] {
+  position: relative !important;
+  display: block !important;
+  height: var(--bxl-height) !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+}
+
+html[data-bxl-active] [data-bxl-layout="masonry"] > [data-bxl-cell] {
+  position: absolute !important;
+  inset: var(--bxl-top, 0px) auto auto var(--bxl-left) !important;
+  width: var(--bxl-width) !important;
+  transform: none !important;
+}
+
 /* Only ordinary, non-virtual lists use CSS Grid. */
 html[data-bxl-active] [data-bxl-layout="flow"] {
   display: grid !important;

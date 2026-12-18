@@ -19,7 +19,7 @@
   const routeKey = () => location.pathname + location.search;
   let lastPath = routeKey();
   let collectionPath = routeKey();
-  const layout = new BxlVirtualGrid(mark, schedule);
+  const layout = new BxlVirtualGrid(mark, schedule, new BxlVirtualGrid.MasonryStrategy());
   const videos = new BxlVideoPolicy(() => useGrid() && document.documentElement.getAttribute("data-bxl-path") === routeKey());
 
   // X navigates between pages without reloading the content script.

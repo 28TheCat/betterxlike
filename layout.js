@@ -71,6 +71,48 @@
     }
   }
 
+  class MasonryStrategy {
+    constructor() {
+      this.flowLayout = "masonry";
+      this.reset();
+    }
+
+    reset() {
+      this.starts = new Map();
+    }
+
+    plan({ records, columns, cardWidth, virtual }) {
+      if (this.columns !== columns || this.width !== cardWidth) {
+        this.reset();
+        this.columns = columns;
+        this.width = cardWidth;
+      }
+      // Resume the mounted window with column bottoms relative to its first slot.
+      const first = records[0];
+      const saved = virtual && first?.article && this.starts.get(first.key);
+      const bottoms = saved ? saved.slice() : Array(columns).fill(0);
+      const origin = first?.rect.top || 0;
+      let cursor = 0;
+      for (const record of records) {
+        if (record.article) {
+          if (virtual) this.starts.set(record.key, bottoms.map(y => y - cursor));
+          record.top = Math.min(...bottoms);
+          record.column = bottoms.indexOf(record.top);
+          const extent = record.height + 16;
+          bottoms[record.column] += extent;
+          record.slot = extent / columns;
+        } else {
+          record.top = Math.max(...bottoms);
+          bottoms.fill(record.top + record.rect.height);
+        }
+        record.rise = record.top - (record.rect.width ? record.rect.top - origin : cursor);
+        cursor += record.article ? record.slot : record.rect.height;
+      }
+      const end = Math.max(...bottoms);
+      return virtual ? Math.max(0, end - cursor) : end;
+    }
+  }
+
   class VirtualGrid {
     constructor(mark, schedule, strategy = new RowGridStrategy()) {
       this.mark = mark;
@@ -298,10 +340,12 @@
       }
       if (!grid) return;
       const cells = [...grid.children].filter(cell => cell.hasAttribute("data-bxl-cell"));
+      const positionedByUs = grid.getAttribute("data-bxl-layout") === "masonry";
       const virtual = cells.some(cell => cell.style.position === "absolute" ||
         /translate(?:Y|3d)?\(/.test(cell.style.transform) ||
-        getComputedStyle(cell).position === "absolute");
-      this.mark(grid, "data-bxl-layout", virtual ? "virtual" : "flow");
+        (!positionedByUs && getComputedStyle(cell).position === "absolute"));
+      const mode = virtual ? "virtual" : this.strategy.flowLayout || "flow";
+      this.mark(grid, "data-bxl-layout", mode);
       const occurrences = new Map();
       const records = cells.map(cell => {
         const article = cell.querySelector('article[data-testid="tweet"]');
@@ -323,7 +367,7 @@
       const width = grid.getBoundingClientRect().width || 1060;
       const columns = width >= 1060 ? 4 : width >= 800 ? 3 : width >= 540 ? 2 : 1;
 
-      if (!virtual) {
+      if (mode === "flow") {
         for (const element of [...this.styles.keys()]) if (element !== grid) this.release(element);
         this.tail?.remove(); this.tail = null;
         this.set(grid, "--bxl-columns", String(columns));
@@ -368,7 +412,7 @@
       // Measure all native slots before applying the strategy's offsets.
       for (const record of records) record.rect = record.cell.getBoundingClientRect();
       const pending = this.strategy.plan({
-        records, tweets, columns, cardWidth,
+        records, tweets, columns, cardWidth, virtual,
         indices: this.indices, positions: this.positions, heights: this.heights
       });
       for (const record of records) {
@@ -376,9 +420,17 @@
           this.set(record.cell, "--bxl-left", `${16 + record.column * (cardWidth + 16)}px`);
           this.set(record.cell, "--bxl-slot-height", `${record.slot}px`);
         }
-        if (record.card) this.set(record.card, "--bxl-rise", `${record.rise}px`);
+        if (!virtual) this.set(record.cell, "--bxl-top", `${record.top}px`);
+        else if (record.card) this.set(record.card, "--bxl-rise", `${record.rise}px`);
         this.signatures.set(record.cell, this.nativeStyle(record.cell));
         if (record.card) this.signatures.set(record.card, this.nativeStyle(record.card));
+      }
+      if (!virtual) {
+        this.tail?.remove();
+        this.tail = null;
+        this.set(grid, "--bxl-height", `${pending}px`);
+        this.signatures.set(grid, this.nativeStyle(grid));
+        return;
       }
       // Complete the last partial row outside the React-owned virtual list. This
       // avoids a second vertical scrollbar when a card overflows its short slot.
@@ -393,6 +445,7 @@
       this.signatures.set(grid, this.nativeStyle(grid));
     }
   }
+  VirtualGrid.MasonryStrategy = MasonryStrategy;
   VirtualGrid.RowGridStrategy = RowGridStrategy;
   globalThis.BxlVirtualGrid = VirtualGrid;
 })();
