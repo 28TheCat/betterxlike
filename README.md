@@ -1,6 +1,6 @@
 # Better X Likes
 
-한국어 | [English](README.en.md) | [日本語](README.ja.md)
+한국어 | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md)
 
 X의 **홈·검색 결과·프로필·북마크·마음에 들어요**를 **창 너비에 맞춰 한 줄에 트윗 1~4개**가 보이는 그리드로 바꾸는 Chrome 확장 프로그램입니다. 팝업에서 각 화면을 **그리드 / 기본 목록**으로 따로 선택하며, 그리드 화면의 우측 검색·트렌드·팔로우 사이드바를 숨깁니다. Manifest V3 기반이며, 빌드나 API 키 없이 설치할 수 있습니다.
 

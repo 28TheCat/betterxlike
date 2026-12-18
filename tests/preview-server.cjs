@@ -20,8 +20,8 @@ const server = http.createServer((request, response) => {
     let bytes = fs.readFileSync(path.join(root, pathname));
     if (pathname === "/popup.html") {
       const requestedLocale = url.searchParams.get("lang") || "ko";
-      const locale = ["ko", "en", "ja"].includes(requestedLocale) ? requestedLocale : "en";
-      const catalog = fs.readFileSync(path.join(root, "_locales", locale, "messages.json"), "utf8");
+      const locale = ["ko", "en", "ja"].includes(requestedLocale) ? requestedLocale : requestedLocale.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+      const catalog = fs.readFileSync(path.join(root, "_locales", locale.startsWith("zh") ? "zh_CN" : locale, "messages.json"), "utf8");
       bytes = bytes.toString().replace('<script src="popup.js" defer></script>', `<script>window.chrome={i18n:{getUILanguage:()=>${JSON.stringify(locale)},getMessage:(key,sub)=>{const catalog=${catalog};return catalog[key]?.message.replace(/\\$COUNT\\$/g,String(sub))||""}},runtime:{},storage:{local:{get:(_,cb)=>cb({enabled:localStorage.getItem("bxl-preview-enabled")!=="false",pageModes:JSON.parse(localStorage.getItem("bxl-preview-modes")||"null"),tweetPopup:localStorage.getItem("bxl-preview-popup")==="true"}),set:(value,cb)=>{if("enabled" in value)localStorage.setItem("bxl-preview-enabled",String(value.enabled));if("tweetPopup" in value)localStorage.setItem("bxl-preview-popup",String(value.tweetPopup));if(value.pageModes)localStorage.setItem("bxl-preview-modes",JSON.stringify(value.pageModes));cb()}}}};</script><script src="popup.js" defer></script>`);
     }
     response.writeHead(200, { "Content-Type": mime[path.extname(pathname)] }); response.end(bytes); return;
