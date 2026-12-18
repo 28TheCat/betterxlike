@@ -305,27 +305,6 @@ html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions] > * {
   width: max-content !important;
 }
 
-/* Narrow desktop cards share space between counted actions and pin Share right. */
-html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] {
-  justify-content: flex-start !important;
-  gap: 3px !important;
-}
-
-html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="reply"],
-html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="retweet"],
-html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="like"] {
-  flex: 1 1 0 !important;
-  width: 0 !important;
-  min-width: 0 !important;
-  justify-content: flex-start !important;
-}
-
-html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="share"] {
-  flex: 0 0 auto !important;
-  width: auto !important;
-  margin-inline-start: auto !important;
-}
-
 html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="bookmark"],
 html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="analytics"],
 html[data-bxl-active] [data-bxl-actions][data-bxl-narrow-actions] > [data-bxl-action-kind="grok"] {
