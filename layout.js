@@ -4,6 +4,17 @@
 (() => {
   "use strict";
 
+  // Breakpoints use the timeline width after X's navigation takes its share.
+  function columnMetrics(width) {
+    const columns = width >= 1060 ? 4 : width >= 800 ? 3 : width >= 540 ? 2 : 1;
+    const gap = 16;
+    const padding = Math.min(16, Math.floor(width / 20));
+    const innerWidth = width - 2 * padding;
+    const cardWidth = (innerWidth - gap * (columns - 1)) / columns;
+    const left = Array.from({ length: columns }, (_, i) => padding + i * (cardWidth + gap));
+    return { width, columns, padding, innerWidth, cardWidth, left };
+  }
+
   // Strategies receive measured records in timeline order. Assign column, slot
   // and rise to tweets, rise to notices, and return the trailing space in px.
   class RowGridStrategy {
@@ -81,18 +92,19 @@
       this.starts = new Map();
     }
 
-    plan({ records, columns, cardWidth, virtual }) {
+    plan({ records, columns, cardWidth, virtual, gridRect }) {
       if (this.columns !== columns || this.width !== cardWidth) {
         this.reset();
         this.columns = columns;
         this.width = cardWidth;
       }
       // Resume the mounted window with column bottoms relative to its first slot.
-      const first = records[0];
+      const first = records.find(record => record.article || record.rect.height > 0);
       const saved = virtual && first?.article && this.starts.get(first.key);
       const bottoms = saved ? saved.slice() : Array(columns).fill(0);
       const origin = first?.rect.top || 0;
       let cursor = 0;
+      let lastTweet;
       for (const record of records) {
         if (record.article) {
           if (virtual) this.starts.set(record.key, bottoms.map(y => y - cursor));
@@ -101,15 +113,37 @@
           const extent = record.height + 16;
           bottoms[record.column] += extent;
           record.slot = extent / columns;
+          lastTweet = record;
+        } else if (!record.rect.height) {
+          // Hidden suggestions and empty placeholders must not level the columns.
+          record.top = cursor;
+          record.rise = 0;
+          continue;
         } else {
           record.top = Math.max(...bottoms);
+          // Reserve the gap above a full-width notice in the preceding native
+          // slot. X can then remount the notice without the preceding cards.
+          if (virtual && lastTweet) {
+            const gap = Math.max(0, record.top - cursor);
+            lastTweet.slot += gap;
+            cursor += gap;
+            lastTweet = null;
+          }
           bottoms.fill(record.top + record.rect.height);
         }
         record.rise = record.top - (record.rect.width ? record.rect.top - origin : cursor);
         cursor += record.article ? record.slot : record.rect.height;
       }
+      if (!first) return 0;
       const end = Math.max(...bottoms);
-      return virtual ? Math.max(0, end - cursor) : end;
+      if (!virtual) return Math.ceil(end);
+      // The mounted window can end far above the real end of X's timeline.
+      // Only extend the page for content that actually exceeds its lower edge.
+      if (gridRect?.height > 0 && first.rect.width > 0) {
+        const skipped = first.prefixFraction ? first.prefixFraction * first.slot : 0;
+        return Math.max(0, Math.ceil(origin - gridRect.top + end - skipped - gridRect.height));
+      }
+      return Math.max(0, Math.ceil(end - cursor));
     }
   }
 
@@ -124,9 +158,12 @@
       this.identityCounter = 0;
       this.resize = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
       this.grid = null;
+      this.metrics = null;
       this.indices = new Map();
       this.positions = new Map();
       this.orders = new WeakMap();
+      this.parents = new Map();
+      this.threads = new Map();
       this.heights = new Map();
       this.strategy = strategy;
       this.nextIndex = 0;
@@ -178,6 +215,7 @@
       this.signatures.delete(element);
       element.removeAttribute("data-bxl-card");
       element.removeAttribute("data-bxl-index");
+      element.removeAttribute("data-bxl-thread");
       this.resize?.unobserve(element);
       this.observed.delete(element);
     }
@@ -195,9 +233,11 @@
       this.tail?.remove();
       this.tail = null;
       this.grid = null;
+      this.metrics = null;
       this.indices = new Map();
       this.positions.clear();
       this.heights.clear();
+      this.threads.clear();
       this.strategy.reset();
       this.nextIndex = 0;
     }
@@ -227,7 +267,7 @@
 
     observe(element) {
       if (!this.observed.has(element)) {
-        this.resize?.observe(element);
+        this.resize?.observe(element, { box: "border-box" });
         this.observed.add(element);
       }
     }
@@ -307,6 +347,96 @@
       this.strategy.reset();
     }
 
+    rememberReplies(pairs) {
+      if (!Array.isArray(pairs)) return;
+      let changed = false;
+      for (const pair of pairs) {
+        if (!Array.isArray(pair) || pair.length !== 2 ||
+            !pair.every(id => typeof id === "string" && /^\d{1,20}$/.test(id))) continue;
+        const [id, parent] = pair;
+        if (id === parent || this.parents.get(id) === parent) continue;
+        this.parents.set(id, parent);
+        if (this.parents.size > 20000) this.parents.delete(this.parents.keys().next().value);
+        changed = true;
+      }
+      if (changed) this.schedule();
+    }
+
+    // Keep React's cells intact. Only adjacent, directly linked posts share
+    // a planning record. Notices, pinned copies and unknown IDs break a chain.
+    group(records, virtual) {
+      const groups = [];
+      const mounted = new Set(records.map(record => record.key));
+      let previous;
+      for (const record of records) {
+        const id = record.key?.match(/^tweet:(\d+)$/)?.[1];
+        if (id && previous && this.parents.get(id) === previous) {
+          groups.at(-1).members.push(record);
+        } else {
+          groups.push({ ...record, members: [record] });
+        }
+        previous = id;
+      }
+      for (const group of groups) {
+        if (!group.article) continue;
+        const members = group.members;
+        const keys = members.map(m => m.key);
+        // A virtual window can start/end inside a previously measured chain.
+        const cached = virtual && this.threads.get(group.key);
+        const start = cached ? cached.keys.indexOf(group.key) : 0;
+        const prefix = group === groups[0] && start > 0 && !this.atNativeStart(group.cell)
+          ? cached.keys.slice(0, start) : [];
+        const last = virtual && this.threads.get(keys.at(-1));
+        const suffix = last && group === groups.at(-1) ? last.keys.slice(last.keys.indexOf(keys.at(-1)) + 1) : [];
+        group.keys = [
+          ...(prefix.some(key => mounted.has(key)) ? [] : prefix),
+          ...keys,
+          ...(suffix.some(key => mounted.has(key)) ? [] : suffix)
+        ];
+        group.key = group.keys[0];
+        // A chain can span unmounted cells. Keep its identity across a resize,
+        // but only reuse heights measured at the current card width.
+        const width = this.metrics.cardWidth;
+        group.sizes = new Map([
+          ...(cached?.width === width ? cached.sizes : []),
+          ...(last?.width === width ? last.sizes : [])
+        ]);
+        if (cached && group.keys.length === 1) this.threads.delete(group.key);
+        if (virtual && group.keys.length > 1) {
+          const entry = { keys: group.keys, sizes: group.sizes, width };
+          for (const key of group.keys) this.threads.set(key, entry);
+        }
+        members.forEach((m, i) => {
+          if (members.length > 1) this.mark(m.cell, "data-bxl-thread", !i ? "first" : i === members.length - 1 ? "last" : "middle");
+          else m.cell.removeAttribute("data-bxl-thread");
+        });
+      }
+      return groups;
+    }
+
+    layoutFlow(groups, columns) {
+      if (!groups.some(g => g.members.length > 1)) return;
+      let row = 1, column = 1;
+      for (const group of groups) {
+        if (!group.article) {
+          if (group.cell.dataset.bxlCell === "recommendation") continue;
+          if (column !== 1) row++;
+          this.set(group.cell, "grid-row", String(row++));
+          column = 1;
+          continue;
+        }
+        let offset = 0;
+        for (const member of group.members) {
+          this.set(member.cell, "grid-row", String(row));
+          this.set(member.cell, "grid-column", String(column));
+          this.set(member.cell, "--bxl-thread-offset", offset + "px");
+          offset += member.card.getBoundingClientRect().height;
+          this.signatures.set(member.cell, this.nativeStyle(member.cell));
+        }
+        if (++column > columns) { column = 1; row++; }
+      }
+    }
+
     atNativeStart(cell) {
       if (!cell) return false;
       const transform = cell.style.transform;
@@ -363,21 +493,37 @@
         }
       }
       this.observe(grid);
-      for (const { card } of records) if (card) this.observe(card);
-      const width = grid.getBoundingClientRect().width || 1060;
-      const columns = width >= 1060 ? 4 : width >= 800 ? 3 : width >= 540 ? 2 : 1;
+      for (const { article, cell, card } of records) {
+        if (card) this.observe(card);
+        if (!article) this.observe(cell);
+      }
+      const width = grid.getBoundingClientRect().width;
+      // ResizeObserver will schedule a new frame when a hidden timeline returns.
+      if (!width && this.resize) return;
+      const available = width || this.metrics?.width || 1060;
+      if (available !== this.metrics?.width) {
+        const next = columnMetrics(available);
+        if (this.metrics && (next.columns !== this.metrics.columns ||
+            next.cardWidth !== this.metrics.cardWidth)) {
+          this.heights.clear();
+          this.strategy.reset();
+        }
+        this.metrics = next;
+      }
+      const { columns, padding, innerWidth, cardWidth, left } = this.metrics;
+      this.set(grid, "--bxl-columns", String(columns));
+      this.set(grid, "--bxl-padding", `${padding}px`);
 
       if (mode === "flow") {
         for (const element of [...this.styles.keys()]) if (element !== grid) this.release(element);
         this.tail?.remove(); this.tail = null;
-        this.set(grid, "--bxl-columns", String(columns));
+        this.layoutFlow(this.group(records, false), columns);
         this.signatures.set(grid, this.nativeStyle(grid));
         return;
       }
 
-      this.set(grid, "--bxl-columns", String(columns));
-      const cardWidth = Math.max(1, (width - 32 - 16 * (columns - 1)) / columns);
-      const tweets = records.filter(record => record.article);
+      const groups = this.group(records, virtual);
+      const tweets = groups.filter(record => record.article);
       const first = tweets[0];
       const anchor = tweets.find(record => this.indices.has(record.key));
       if (first && this.indices.size && this.atNativeStart(records[0]?.cell) &&
@@ -391,33 +537,63 @@
         this.nextIndex = 0;
       }
       this.order(tweets);
-      for (const record of records) {
+      for (const record of groups) {
         if (!record.article) {
-          this.set(record.cell, "--bxl-width", `${width - 32}px`);
-          this.set(record.cell, "--bxl-left", "16px");
+          this.set(record.cell, "--bxl-width", `${innerWidth}px`);
+          this.set(record.cell, "--bxl-left", `${padding}px`);
           continue;
         }
         record.index = this.indices.get(record.key);
-        this.mark(record.cell, "data-bxl-index", String(record.index));
-        this.set(record.cell, "--bxl-width", `${cardWidth}px`);
+        for (const member of record.members) {
+          this.mark(member.cell, "data-bxl-index", String(record.index));
+          this.set(member.cell, "--bxl-width", `${cardWidth}px`);
+        }
       }
       // Read the natural card height after assigning its column width. The card
       // never gets a fixed height, so late images/video/text can resize it.
       for (const record of tweets) {
-        const height = record.card?.getBoundingClientRect().height || record.card?.scrollHeight || 320;
+        record.prefixFraction = record.keys.indexOf(record.members[0].key) / record.keys.length;
+        for (const {key, card} of record.members) {
+          const measured = card?.getBoundingClientRect().height || card?.scrollHeight;
+          record.sizes.set(key, measured || record.sizes.get(key) || 320);
+        }
+        const height = record.keys.reduce((sum, key) => sum + (record.sizes.get(key) || 320), 0);
         record.height = height;
         record.heightChanged = this.heights.get(record.key) !== height;
         this.heights.set(record.key, height);
       }
       // Measure all native slots before applying the strategy's offsets.
       for (const record of records) record.rect = record.cell.getBoundingClientRect();
+      for (const group of groups) group.rect = group.members[0].rect;
       const pending = this.strategy.plan({
-        records, tweets, columns, cardWidth, virtual,
+        records: groups, tweets, columns, cardWidth, virtual,
+        gridRect: virtual ? grid.getBoundingClientRect() : null,
         indices: this.indices, positions: this.positions, heights: this.heights
       });
+      // Split the planned slot across native cells, compensating for X's
+      // current offsets until its own measurement observer catches up.
+      let skipped = 0;
+      for (const group of groups) {
+        if (!group.article) {
+          group.members[0].top = group.top;
+          group.members[0].rise = group.rise - skipped;
+          continue;
+        }
+        const slot = group.slot / group.keys.length;
+        const start = group.keys.indexOf(group.members[0].key);
+        skipped += start * slot;
+        let offset = group.keys.slice(0, start).reduce((sum, key) => sum + (group.sizes.get(key) || 320), 0);
+        for (const member of group.members) {
+          member.column = group.column;
+          if (!virtual) member.top = group.top + offset;
+          member.slot = slot;
+          member.rise = group.rise + group.rect.top - member.rect.top + offset - skipped;
+          offset += group.sizes.get(member.key);
+        }
+      }
       for (const record of records) {
         if (record.article) {
-          this.set(record.cell, "--bxl-left", `${16 + record.column * (cardWidth + 16)}px`);
+          this.set(record.cell, "--bxl-left", `${left[record.column]}px`);
           this.set(record.cell, "--bxl-slot-height", `${record.slot}px`);
         }
         if (!virtual) this.set(record.cell, "--bxl-top", `${record.top}px`);
@@ -432,8 +608,7 @@
         this.signatures.set(grid, this.nativeStyle(grid));
         return;
       }
-      // Complete the last partial row outside the React-owned virtual list. This
-      // avoids a second vertical scrollbar when a card overflows its short slot.
+      // Keep overflow space outside the React-owned timeline.
       if (!this.tail || this.tail.parentElement !== grid.parentElement) {
         this.tail?.remove();
         this.tail = document.createElement("div");

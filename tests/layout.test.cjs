@@ -4,6 +4,52 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
+for (const strategy of ['RowGridStrategy', 'MasonryStrategy']) {
+  test(strategy + ' preserves a thread across partial unmount, resize and reorder', t => {
+    const dom = new JSDOM('<div id="grid"></div>', {runScripts:'outside-only'});
+    t.after(() => dom.window.close());
+    const {window} = dom;
+    window.eval(fs.readFileSync(path.join(__dirname, '..', 'layout.js'), 'utf8'));
+    const Grid = window.BxlVirtualGrid;
+    const layout = new Grid((el,k,v='') => el.setAttribute(k,v), () => {}, new Grid[strategy]());
+    const grid = window.document.querySelector('#grid');
+    let width = 1200;
+    grid.getBoundingClientRect = () => ({width});
+    const cells = [1,2,3,4,5].map(id => {
+      const cell = window.document.createElement('div');
+      cell.dataset.bxlCell = 'tweet';
+      cell.style.position = 'absolute';
+      cell.innerHTML = `<div><article data-testid="tweet"><a href="/u/status/${id}"><time></time></a></article></div>`;
+      cell.getBoundingClientRect = () => ({width:250,top:500 + [...grid.children].slice(0,[...grid.children].indexOf(cell)).reduce((y,c) => y + slot(c),0)});
+      cell.firstChild.getBoundingClientRect = () => ({height:150});
+      grid.append(cell);
+      return cell;
+    });
+    const slot = c => parseFloat(c.style.getPropertyValue('--bxl-slot-height')) || 100;
+    const top = c => c.getBoundingClientRect().top + parseFloat(c.firstChild.style.getPropertyValue('--bxl-rise'));
+    layout.update(grid);
+    layout.rememberReplies([['2','1'],['3','2'],['5','1']]);
+    layout.update(grid);
+    layout.update(grid);
+    assert.deepEqual(cells.map(c => c.dataset.bxlIndex), ['0','0','0','1','2']);
+    assert.equal(top(cells[2])-top(cells[0]),300);
+    const delta = top(cells[3])-top(cells[1]);
+    cells[0].remove();
+    layout.update(grid);
+    assert.ok(Math.abs(top(cells[3])-top(cells[1])-delta)<0.01);
+    grid.prepend(cells[0]);
+    width = 480;
+    layout.update(grid);
+    layout.update(grid); // X has now measured the resized slots.
+    assert.ok(Math.abs(top(cells[3])-top(cells[0])-466)<0.01);
+    grid.append(cells[0]);
+    layout.update(grid);
+    assert.notEqual(cells[0].dataset.bxlIndex,cells[1].dataset.bxlIndex);
+    layout.clear();
+    assert.equal(grid.querySelector('[data-bxl-thread]'),null);
+  });
+}
+
 test('cached native offsets cannot misalign rows during remount or late media growth', t => {
   const dom = new JSDOM(`<div id="grid">${Array.from({ length: 6 }, (_, index) =>
     `<div data-bxl-cell="tweet" style="position:absolute;transform:translateY(${1000 + index * 100}px)"><div><article data-testid="tweet"><a href="/u/status/${index + 1}"><time>now</time></a></article></div></div>`).join('')}</div>`, { runScripts: 'outside-only' });

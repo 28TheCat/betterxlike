@@ -136,6 +136,10 @@ html[data-bxl-active] [data-bxl-layout="masonry"] {
 
 html[data-bxl-active] [data-bxl-layout="masonry"] > [data-bxl-cell] {
   position: absolute !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: none !important;
   inset: var(--bxl-top, 0px) auto auto var(--bxl-left) !important;
   width: var(--bxl-width) !important;
   transform: none !important;
@@ -149,7 +153,7 @@ html[data-bxl-active] [data-bxl-layout="flow"] {
   gap: 16px !important;
   height: auto !important;
   min-height: 0 !important;
-  padding: 0 16px 32px !important;
+  padding: 0 var(--bxl-padding, 16px) 32px !important;
 }
 
 html[data-bxl-active] [data-bxl-layout="flow"] > [data-bxl-cell] {
@@ -214,7 +218,24 @@ html[data-bxl-active] [data-bxl-cell="tweet"] > [data-bxl-card] {
   border-radius: 16px !important;
 }
 
+html[data-bxl-active] [data-bxl-layout="flow"] > [data-bxl-cell="tweet"][data-bxl-thread] {
+  margin-top: var(--bxl-thread-offset, 0px) !important;
+}
+
+html[data-bxl-active] [data-bxl-cell][data-bxl-thread]:not([data-bxl-thread="first"]) > [data-bxl-card] {
+  border-top: 0 !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+html[data-bxl-active] [data-bxl-cell][data-bxl-thread]:not([data-bxl-thread="last"]) > [data-bxl-card] {
+  border-bottom: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
 html[data-bxl-active] [data-bxl-tail] {
+  flex: none;
   height: var(--bxl-tail-height, 0px);
   pointer-events: none;
 }
@@ -270,8 +291,7 @@ html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] {
 }
 
 html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] > * {
-  transform: scale(var(--bxl-action-scale, 1)) !important;
-  transform-origin: center right !important;
+  zoom: var(--bxl-action-scale, 1);
   min-width: 0 !important;
 }
 
@@ -292,6 +312,7 @@ html[data-bxl-active] [data-bxl-layout="flow"] > [data-bxl-cell="other"] {
 
 /* Inline follow suggestions interrupt rows. Preserve the React-owned cell and
    its native Y offset, but let X measure zero height for this hidden module. */
+html[data-bxl-active] [data-bxl-layout="masonry"] > [data-bxl-cell="recommendation"],
 html[data-bxl-active] [data-bxl-layout="flow"] > [data-bxl-cell="recommendation"] {
   display: none !important;
 }

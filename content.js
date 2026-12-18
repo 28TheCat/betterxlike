@@ -6,7 +6,7 @@
     "data-bxl-primary", "data-bxl-grid", "data-bxl-cell", "data-bxl-sidebar",
     "data-bxl-feed", "data-bxl-nav", "data-bxl-layout", "data-bxl-card", "data-bxl-index",
     "data-bxl-profile-header", "data-bxl-profile-cover", "data-bxl-profile-avatar",
-    "data-bxl-profile-overlap"];
+    "data-bxl-profile-overlap", "data-bxl-thread"];
   const SIDEBAR_CONTENT = '[data-testid="SearchBox_Search_Input"], [data-testid="trend"], [data-testid="UserCell"]';
   const FOLLOW_CONTENT = '[data-testid="UserCell"], [data-testid="whoToFollow"], a[href*="/i/connect_people"]';
   const FOLLOW_TITLES = new Set(["팔로우 추천", "Who to follow", "You might like", "おすすめユーザー"]);
@@ -77,6 +77,7 @@
 
   function resetActions(row) {
     row.removeAttribute("data-bxl-actions");
+    row.style.removeProperty("--bxl-action-inset");
     row.style.removeProperty("--bxl-action-scale");
     for (const label of row.querySelectorAll("[data-bxl-short-count]")) {
       label.removeAttribute("data-bxl-short-count");
@@ -354,6 +355,13 @@
           (record.attributeName !== "style" || layout.styleChanged(record.target)))) schedule();
     }
   });
+  document.addEventListener("bxl-replies", event => {
+    if (typeof event.detail !== "string" || event.detail.length > 250000) return;
+    try {
+      layout.rememberReplies(JSON.parse(event.detail));
+    } catch { /* Ignore malformed page events. */ }
+  });
+  document.dispatchEvent(new CustomEvent("bxl-grid-ready"));
   addEventListener("popstate", schedule);
   addEventListener("resize", schedule);
   if (window.navigation) window.navigation.addEventListener("navigatesuccess", schedule);
@@ -364,7 +372,7 @@
       characterData: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-testid", "style", "autoplay"]
+      attributeFilter: ["data-testid", "style", "autoplay", "href"]
     });
     // Fallback for history.pushState() in older Chrome / SPA transitions with no DOM change.
     routeTimer = setInterval(() => {
