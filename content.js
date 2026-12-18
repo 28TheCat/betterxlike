@@ -78,8 +78,7 @@
     }
   }
 
-  function classifyActions(row) {
-    const narrow = row.getBoundingClientRect().width <= 420;
+  function classifyActions(row, narrow) {
     row.toggleAttribute("data-bxl-narrow-actions", narrow);
     for (const item of row.children) {
       item.removeAttribute("data-bxl-action-kind");
@@ -106,16 +105,19 @@
       resetActions(row);
       actionRows.delete(row);
     }
-    let pending = [];
+    const pending = [];
     for (const row of rows) {
       const state = actionRows.get(row);
       if (state && !state.dirty && actionResize) continue;
       if (!state) actionResize?.observe(row);
       actionRows.set(row, { width: state?.width, dirty: false });
+      pending.push([row, row.getBoundingClientRect().width <= 420]);
+    }
+    // Finish all width reads before changing any button visibility.
+    for (const [row, narrow] of pending) {
       resetActions(row);
-      pending.push(row);
       compactActions(row);
-      classifyActions(row);
+      classifyActions(row, narrow);
     }
   }
 

@@ -28,6 +28,10 @@
       this.columns = 0;
     }
 
+    orderChanged() {
+      this.reset();
+    }
+
     plan({ records, tweets, columns, indices, positions, heights }) {
       const first = tweets[0];
       const dirtyRows = new Set();
@@ -88,45 +92,53 @@
       this.reset();
     }
 
-    reset() {
-      this.placements = [];
+    reset(keepColumns = false) {
+      if (!keepColumns) this.assignments = new Map();
+      this.placements = new Map();
     }
 
-    plan({ records, columns, cardWidth, virtual, gridRect }) {
+    // Index shifts do not change a tweet's column or its last known offsets.
+    orderChanged(removed = []) {
+      for (const key of removed) {
+        this.assignments.delete(key);
+        this.placements.delete(key);
+      }
+    }
+
+    plan({ records, columns, cardWidth, virtual, gridRect, positions }) {
       if (this.columns !== columns || this.width !== cardWidth) {
-        this.reset();
+        this.reset(this.columns === columns);
         this.columns = columns;
         this.width = cardWidth;
       }
       // Resume the mounted window with column bottoms relative to its first slot.
       const first = records.find(record => record.article || record.rect.height > 0);
-      const cached = virtual && first?.article && this.placements[first.index];
-      const previous = virtual && first?.article && this.placements[first.index - 1];
-      const saved = cached && cached.key === first.key ? cached.before : previous?.after;
+      const resume = virtual && first?.article && first.index > 0;
+      const saved = resume && (this.placements.get(first.key)?.before ??
+        this.placements.get(positions.get(first.index - 1))?.after);
       const bottoms = saved ? saved.slice() : Array(columns).fill(0);
       const origin = first?.rect.top || 0;
       let cursor = 0;
       let lastTweet;
       for (const record of records) {
         if (record.article) {
-          const entry = virtual && this.placements[record.index];
-          const reuse = entry && entry.key === record.key &&
+          const entry = virtual && this.placements.get(record.key);
+          const reuse = entry &&
             entry.before.every((y, i) => Math.abs(y - (bottoms[i] - cursor)) < 0.001);
-          record.column = reuse ? entry.column : bottoms.indexOf(Math.min(...bottoms));
+          record.column = this.assignments.get(record.key) ?? bottoms.indexOf(Math.min(...bottoms));
+          this.assignments.set(record.key, record.column);
           record.top = bottoms[record.column];
           const before = virtual && !reuse ? bottoms.map(y => y - cursor) : null;
           const extent = record.height + 16;
           bottoms[record.column] += extent;
           record.slot = extent / columns;
           if (virtual && (!reuse || entry.height !== record.height)) {
-            // Later placements depend on every preceding height. Drop stale
-            // offsets beyond this point without scanning the earlier history.
-            if (this.placements.length > record.index) this.placements.length = record.index;
-            this.placements[record.index] = {
-              key: record.key, column: record.column, height: record.height,
+            // Recompute the mounted suffix without losing offscreen anchors.
+            this.placements.set(record.key, {
+              height: record.height,
               before: before || entry.before,
               after: bottoms.map(y => y - cursor - record.slot)
-            };
+            });
           }
           lastTweet = record;
         } else if (!record.rect.height) {
@@ -145,7 +157,7 @@
             const gap = Math.max(0, record.top - cursor);
             lastTweet.slot += gap;
             cursor += gap;
-            this.placements[lastTweet.index].after = Array(columns).fill(0);
+            this.placements.get(lastTweet.key).after = Array(columns).fill(0);
             lastTweet = null;
           }
           bottoms.fill(record.top + record.rect.height);
@@ -178,8 +190,15 @@
       this.measuredCards = new WeakMap();
       this.cardHeights = new Map();
       this.resize = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
-        for (const { target } of entries) this.measuredCards.delete(target);
-        schedule();
+        let changed = false;
+        for (const { target, borderBoxSize } of entries) {
+          // The initial notification often repeats the synchronous measurement.
+          const cached = this.measuredCards.get(target);
+          if (cached && cached.height === borderBoxSize?.[0]?.blockSize) continue;
+          this.measuredCards.delete(target);
+          changed = true;
+        }
+        if (changed) schedule();
       }) : null;
       this.grid = null;
       this.metrics = null;
@@ -207,23 +226,16 @@
 
     setStrategy(strategy) {
       if (strategy === this.strategy) return;
+      this.previousCards = null;
       strategy.reset();
       this.strategy = strategy;
       this.schedule();
     }
 
-    nativeStyle(element) {
-      return Array.from({ length: element.style.length }, (_, i) => element.style.item(i))
-        .filter(property => !property.startsWith("--bxl-"))
-        .map(property => `${property}:${element.style.getPropertyValue(property)}:${element.style.getPropertyPriority(property)}`)
-        .join(";");
-    }
-
     styleChanged(element) {
-      if (!this.signatures.has(element)) return false;
-      if (this.signatures.get(element) !== this.nativeStyle(element)) return true;
-      return [...(this.styles.get(element) || [])].some(([property, saved]) =>
-        element.style.getPropertyValue(property) !== saved.current);
+      // Mutations arrive after our writes. Compare the complete final attribute
+      // once, including plugin properties that React may have removed.
+      return this.signatures.has(element) && this.signatures.get(element) !== element.getAttribute("style");
     }
 
     set(element, property, value) {
@@ -233,7 +245,6 @@
         value: element.style.getPropertyValue(property),
         priority: element.style.getPropertyPriority(property)
       });
-      saved.get(property).current = value;
       if (element.style.getPropertyValue(property) !== value) element.style.setProperty(property, value);
     }
 
@@ -263,6 +274,7 @@
     }
 
     suspend() {
+      this.previousCards = null;
       this.highlightThread(null);
       this.hoverGroups = new WeakMap();
       this.resize?.disconnect();
@@ -270,11 +282,12 @@
       this.measuredCards = new WeakMap();
     }
 
-    resetMeasurements() {
+    resetMeasurements(keepColumns = false) {
+      this.previousCards = null;
       this.measuredCards = new WeakMap();
       this.cardHeights.clear();
       this.heights.clear();
-      this.strategy.reset();
+      this.strategy.reset(keepColumns);
     }
 
     measureCard({ key, card }, fallback) {
@@ -347,7 +360,7 @@
       }
       this.positions = new Map([...this.indices].map(([key, index]) => [index, key]));
       this.nextIndex += amount;
-      this.strategy.reset();
+      this.strategy.orderChanged();
     }
 
     order(tweets) {
@@ -361,7 +374,7 @@
           this.indices.set(record.key, slots[index]);
           this.positions.set(slots[index], record.key);
         });
-        this.strategy.reset();
+        this.strategy.orderChanged();
       }
       let previous;
       for (let i = 0; i < tweets.length;) {
@@ -402,17 +415,19 @@
       // Retaining their slots leaves holes in rows and gives adjacent native
       // cells incompatible slot heights/rises. Keep history outside the window.
       const mounted = new Set(tweets.map(record => record.key));
+      const deleted = [];
       for (const [key, index] of this.indices) {
         if (index >= start && index <= end && !mounted.has(key)) {
           this.indices.delete(key);
           this.heights.delete(key);
           this.cardHeights.delete(key);
+          deleted.push(key);
         } else if (index > end) this.indices.set(key, index - removed);
       }
       tweets.forEach((record, index) => this.indices.set(record.key, start + index));
       this.positions = new Map([...this.indices].map(([key, index]) => [index, key]));
       this.nextIndex -= removed;
-      this.strategy.reset();
+      this.strategy.orderChanged(deleted);
     }
 
     rememberReplies(pairs) {
@@ -548,7 +563,7 @@
           this.set(member.cell, "grid-column", String(column));
           this.set(member.cell, "--bxl-thread-offset", offset + "px");
           offset += member.card.getBoundingClientRect().height;
-          this.signatures.set(member.cell, this.nativeStyle(member.cell));
+          this.signatures.set(member.cell, member.cell.getAttribute("style"));
         }
         if (++column > columns) { column = 1; row++; }
       }
@@ -572,6 +587,31 @@
         }
       }
       return Math.abs(y + (parseFloat(cell.style.top) || 0)) < 1;
+    }
+
+    scrollCorrection(records, virtual, gridRect) {
+      // Grid-relative coordinates exclude scrolling and changes above the grid.
+      // Keep only mounted posts, never DOM nodes or the full timeline history.
+      const y = window.scrollY;
+      const previous = this.previousCards;
+      const next = this.previousCards = new Map();
+      let distance = Infinity, delta = 0, resized = false;
+      for (const record of records) {
+        if (!record.article) continue;
+        const top = virtual ? record.rect.top + record.rise - gridRect.top : record.top;
+        const { height, column } = record;
+        next.set(record.key, { top, height, column });
+        const old = previous?.get(record.key);
+        if (!old || old.column !== column) continue;
+        if (old.height !== height) resized = true;
+        const viewportTop = old.top + gridRect.top;
+        if (viewportTop + old.height <= 0 || viewportTop >= window.innerHeight) continue;
+        if (Math.abs(viewportTop) < distance) {
+          distance = Math.abs(viewportTop);
+          delta = top - old.top;
+        }
+      }
+      return y > 0 && resized && Math.abs(delta) >= 1 ? delta : 0;
     }
 
     update(grid) {
@@ -619,13 +659,16 @@
       }
       const width = grid.getBoundingClientRect().width;
       // ResizeObserver will schedule a new frame when a hidden timeline returns.
-      if (!width && this.resize) return;
+      if (!width && this.resize) {
+        this.previousCards = null;
+        return;
+      }
       const available = width || this.metrics?.width || 1060;
       if (available !== this.metrics?.width) {
         const next = columnMetrics(available);
         if (this.metrics && (next.columns !== this.metrics.columns ||
             next.cardWidth !== this.metrics.cardWidth)) {
-          this.resetMeasurements();
+          this.resetMeasurements(next.columns === this.metrics.columns);
         }
         this.metrics = next;
       }
@@ -637,12 +680,17 @@
         for (const element of [...this.styles.keys()]) if (element !== grid) this.release(element);
         this.tail?.remove(); this.tail = null;
         this.layoutFlow(this.group(records, false), columns);
-        this.signatures.set(grid, this.nativeStyle(grid));
+        this.signatures.set(grid, grid.getAttribute("style"));
         return;
       }
 
       const groups = this.group(records, virtual);
       const tweets = groups.filter(record => record.article);
+      // Late reply metadata can combine formerly independent cards. Refill
+      // their vacated columns once, without treating media growth as a merge.
+      const joined = tweets.findIndex(group =>
+        group.keys.slice(1).some(key => this.indices.has(key)));
+      if (joined >= 0) this.strategy.orderChanged(tweets.slice(joined + 1).map(group => group.key));
       if (virtual) {
         for (let i = groups.length - 1; i >= 0 && !groups[i].article; i--) {
           const group = groups[i];
@@ -679,7 +727,8 @@
       for (const record of tweets) {
         record.prefixFraction = record.keys.indexOf(record.members[0].key) / record.keys.length;
         for (const member of record.members) {
-          record.sizes.set(member.key, this.measureCard(member, record.sizes.get(member.key)));
+          member.height = this.measureCard(member, record.sizes.get(member.key));
+          record.sizes.set(member.key, member.height);
         }
         const height = record.keys.reduce((sum, key) => sum + (record.sizes.get(key) || 320), 0);
         record.height = height;
@@ -689,9 +738,10 @@
       // Measure all native slots before applying the strategy's offsets.
       for (const record of records) record.rect = record.cell.getBoundingClientRect();
       for (const group of groups) group.rect = group.members[0].rect;
+      const gridRect = grid.getBoundingClientRect();
       const pending = this.strategy.plan({
         records: groups, tweets, columns, cardWidth, virtual,
-        gridRect: virtual ? grid.getBoundingClientRect() : null,
+        gridRect,
         indices: this.indices, positions: this.positions, heights: this.heights
       });
       // Split the planned slot across native cells, compensating for X's
@@ -715,6 +765,8 @@
           offset += group.sizes.get(member.key);
         }
       }
+      const correction = this.strategy.flowLayout === "masonry"
+        ? this.scrollCorrection(records, virtual, gridRect) : 0;
       for (const record of records) {
         if (record.article) {
           this.set(record.cell, "--bxl-left", `${left[record.column]}px`);
@@ -723,26 +775,26 @@
         if (!virtual) this.set(record.cell, "--bxl-top", `${record.top}px`);
         else if (record.card) this.set(record.card, "--bxl-rise", `${record.rise}px`);
         if (virtual && !record.article) this.set(record.cell, "--bxl-notice-rise", `${record.rise}px`);
-        this.signatures.set(record.cell, this.nativeStyle(record.cell));
-        if (record.card) this.signatures.set(record.card, this.nativeStyle(record.card));
+        this.signatures.set(record.cell, record.cell.getAttribute("style"));
+        if (record.card) this.signatures.set(record.card, record.card.getAttribute("style"));
       }
       if (!virtual) {
         this.tail?.remove();
         this.tail = null;
         this.set(grid, "--bxl-height", `${pending}px`);
-        this.signatures.set(grid, this.nativeStyle(grid));
-        return;
+      } else {
+        // Keep overflow space outside the React-owned timeline.
+        if (!this.tail || this.tail.parentElement !== grid.parentElement) {
+          this.tail?.remove();
+          this.tail = document.createElement("div");
+          this.tail.setAttribute("data-bxl-tail", "");
+          this.tail.setAttribute("aria-hidden", "true");
+          grid.after(this.tail);
+        }
+        this.set(this.tail, "--bxl-tail-height", `${pending}px`);
       }
-      // Keep overflow space outside the React-owned timeline.
-      if (!this.tail || this.tail.parentElement !== grid.parentElement) {
-        this.tail?.remove();
-        this.tail = document.createElement("div");
-        this.tail.setAttribute("data-bxl-tail", "");
-        this.tail.setAttribute("aria-hidden", "true");
-        grid.after(this.tail);
-      }
-      this.set(this.tail, "--bxl-tail-height", `${pending}px`);
-      this.signatures.set(grid, this.nativeStyle(grid));
+      this.signatures.set(grid, grid.getAttribute("style"));
+      if (correction) window.scrollBy({ top: correction, behavior: "instant" });
     }
   }
   VirtualGrid.MasonryStrategy = MasonryStrategy;

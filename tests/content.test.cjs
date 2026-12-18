@@ -42,6 +42,7 @@ function setup(url = "https://x.com/i/history/likes", enabled = true, deferSetti
   window.eval(source);
   return {
     window, document: window.document,
+    tick: () => tick(),
     resolveSettings: () => resolveSettings(),
     settle: () => new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))),
     setEnabled: (value, area = "local") => listeners.forEach((listener) => listener({ enabled: { newValue: value } }, area)),
@@ -161,7 +162,9 @@ test("inline follow modules collapse without hiding tweets or loading controls a
     assert.equal(first.dataset.bxlCell, 'tweet');
     assert.equal(loader.dataset.bxlCell, 'other');
     assert.notEqual(page.window.getComputedStyle(loader).display, 'none');
-    assert.deepEqual([...grid.querySelectorAll('[data-bxl-cell="tweet"]')].map(cell => cell.dataset.bxlIndex), virtual ? ['0', '1', '2', '3', '4'] : [undefined, undefined, undefined, undefined, undefined]);
+    assert.deepEqual([...grid.querySelectorAll('[data-bxl-cell="tweet"]')].map(cell => cell.dataset.bxlIndex), ['0', '1', '2', '3', '4']);
+    assert.equal(rec.dataset.bxlIndex, undefined);
+    assert.equal(loader.dataset.bxlIndex, undefined);
     assert.equal(grid.style.height, '2000px');
     if (virtual) {
       assert.equal(page.window.getComputedStyle(rec).height, '0px');
@@ -451,14 +454,16 @@ test("a cropped home timeline with an existing post at native origin starts a ne
   assert.equal(parseFloat(cells[2].firstElementChild.style.getPropertyValue('--bxl-rise')), 0);
 });
 
-test("late taller content changes every slot in its row without overriding native offsets", async (t) => {
+test("late media growth expands only its own masonry slot and preserves native offsets", async (t) => {
   const page = setup(); t.after(page.close); await page.settle();
   const cells = [...page.document.querySelectorAll('[data-bxl-cell="tweet"]')];
   cells[2].firstElementChild.getBoundingClientRect = () => ({ height: 800, width: 245 });
   page.window.dispatchEvent(new page.window.Event("resize")); await page.settle();
-  assert.ok(cells.slice(0, 4).every(cell => cell.style.getPropertyValue("--bxl-slot-height") === "204px"));
+  assert.deepEqual(cells.map(cell => cell.style.getPropertyValue("--bxl-slot-height")),
+    ["84px", "84px", "204px", "84px", "84px"]);
   assert.equal(cells[2].style.transform, "translateY(600px)");
-  assert.equal(cells[2].firstElementChild.style.getPropertyValue("--bxl-rise"), "-408px");
+  assert.equal(cells[2].firstElementChild.style.getPropertyValue("--bxl-rise"), "-168px");
+  assert.equal(cells[3].firstElementChild.style.getPropertyValue("--bxl-rise"), "-372px");
 });
 
 test("disabling and re-enabling halfway through the list keeps known column identities", async (t) => {
@@ -471,7 +476,7 @@ test("disabling and re-enabling halfway through the list keeps known column iden
   assert.equal(cells[4].getAttribute("data-bxl-index"), "4");
 });
 
-test("resizing regroups virtual rows and slots while preserving native geometry and tweet order", async (t) => {
+test("resizing places virtual tweets in the shortest column while preserving native geometry and order", async (t) => {
   const page = setup(); t.after(page.close);
   const grid = page.document.querySelector("#timeline");
   let width = 1200;
@@ -479,6 +484,16 @@ test("resizing regroups virtual rows and slots while preserving native geometry 
   grid.style.minHeight = "2300px";
   const cells = [...grid.querySelectorAll('[data-testid="cellInnerDiv"]')].slice(0, 5);
   cells[2].firstElementChild.getBoundingClientRect = () => ({ height: 800 });
+  cells.forEach((cell, index) => {
+    cell.getBoundingClientRect = () => ({ width: 200, top: (index + 1) * 200 });
+  });
+  // Expected [column, top] for five cards, including a tall third card.
+  const placements = {
+    1: [[0, 0], [0, 336], [0, 672], [0, 1488], [0, 1824]],
+    2: [[0, 0], [1, 0], [0, 336], [1, 336], [1, 672]],
+    3: [[0, 0], [1, 0], [2, 0], [0, 336], [1, 336]],
+    4: [[0, 0], [1, 0], [2, 0], [3, 0], [0, 336]]
+  };
   await page.settle();
   for (const [nextWidth, columns] of [[1200, 4], [1060, 4], [1059, 3], [800, 3], [799, 2], [650, 2], [540, 2], [539, 1], [320, 1], [650, 2], [1200, 4]]) {
     width = nextWidth;
@@ -486,15 +501,13 @@ test("resizing regroups virtual rows and slots while preserving native geometry 
     assert.equal(grid.style.getPropertyValue("--bxl-columns"), String(columns));
     const cardWidth = (width - 32 - 16 * (columns - 1)) / columns;
     for (const [index, cell] of cells.entries()) {
-      const column = index % columns;
-      const row = Math.floor(index / columns);
-      const height = row === Math.floor(2 / columns) ? 800 : 320;
-      const slot = Math.ceil((height + 16) / columns);
+      const [column, top] = placements[columns][index];
+      const slot = (index === 2 ? 816 : 336) / columns;
       assert.equal(cell.getAttribute("data-bxl-index"), String(index));
       assert.equal(cell.style.getPropertyValue("--bxl-width"), `${cardWidth}px`);
       assert.equal(cell.style.getPropertyValue("--bxl-left"), `${16 + column * (cardWidth + 16)}px`);
       assert.equal(cell.style.getPropertyValue("--bxl-slot-height"), `${slot}px`);
-      assert.equal(cell.firstElementChild.style.getPropertyValue("--bxl-rise"), `${-column * slot}px`);
+      assert.equal(cell.firstElementChild.style.getPropertyValue("--bxl-rise"), `${top - index * 200}px`);
       assert.equal(cell.style.transform, `translateY(${(index + 1) * 200}px)`);
     }
     assert.equal(grid.style.height, "2000px");
@@ -505,14 +518,15 @@ test("resizing regroups virtual rows and slots while preserving native geometry 
   assert.equal(grid.getAttribute("style"), "height: 2000px; min-height: 2300px;");
 });
 
-test("ordinary flow lists use the same responsive columns and restore on disable", async (t) => {
+test("non-virtual lists use responsive masonry and restore on disable", async (t) => {
   const page = setup(); t.after(page.close);
   const grid = page.document.querySelector("#timeline");
   for (const cell of grid.children) cell.removeAttribute("style");
   let width = 900;
   grid.getBoundingClientRect = () => ({ width });
   await page.settle();
-  assert.equal(grid.dataset.bxlLayout, "flow");
+  assert.equal(grid.dataset.bxlLayout, "masonry");
+  assert.equal(grid.children[3].style.getPropertyValue("--bxl-top"), "336px");
   assert.equal(grid.style.getPropertyValue("--bxl-columns"), "3");
   width = 650;
   page.window.dispatchEvent(new page.window.Event("resize")); await page.settle();
@@ -520,10 +534,14 @@ test("ordinary flow lists use the same responsive columns and restore on disable
   width = 400;
   page.window.dispatchEvent(new page.window.Event("resize")); await page.settle();
   assert.equal(grid.style.getPropertyValue("--bxl-columns"), "1");
+  assert.equal(grid.children[3].style.getPropertyValue("--bxl-top"), "1008px");
   width = 1300;
   page.window.dispatchEvent(new page.window.Event("resize")); await page.settle();
   assert.equal(grid.style.getPropertyValue("--bxl-columns"), "4");
+  assert.equal(grid.children[3].style.getPropertyValue("--bxl-top"), "0px");
   page.setEnabled(false); await page.settle();
+  assert.equal(grid.dataset.bxlLayout, undefined);
+  assert.equal(grid.children[3].style.getPropertyValue("--bxl-top"), "");
   assert.equal(grid.style.getPropertyValue("--bxl-columns"), "");
 });
 
@@ -724,7 +742,7 @@ test("master disable still wins over all page defaults and new settings", async 
   }
 });
 
-test("people-only search and empty profiles retain their layout until tweets arrive", async t => {
+test("empty search starts native and restores after a full second without tweets or loading controls", async t => {
   const page = setup("https://x.com/search?q=cookie&f=user", true, false, { search: "grid" }); t.after(page.close);
   const timeline = page.document.querySelector("#timeline"); timeline.replaceChildren();
   await page.settle();
@@ -732,8 +750,23 @@ test("people-only search and empty profiles retain their layout until tweets arr
   assert.notEqual(page.window.getComputedStyle(page.document.querySelector('[data-testid="sidebarColumn"]')).display, "none");
   timeline.insertAdjacentHTML("beforeend", tweet(21)); await page.settle();
   assert.ok(page.document.querySelector("[data-bxl-grid]"));
+  let now = 0;
+  page.window.performance.now = () => now;
   timeline.replaceChildren(); await page.settle();
+  assert.equal(timeline.dataset.bxlLayout, "virtual");
+  now = 500;
+  timeline.innerHTML = '<div role="progressbar"></div>'; await page.settle();
+  now = 2500;
+  page.tick(); await page.settle();
+  assert.equal(timeline.dataset.bxlLayout, "virtual");
+  timeline.replaceChildren(); await page.settle();
+  now = 3499;
+  page.tick(); await page.settle();
+  assert.equal(timeline.dataset.bxlLayout, "virtual");
+  now = 3500;
+  page.tick(); await page.settle();
   assert.equal(page.document.documentElement.hasAttribute("data-bxl-active"), false);
+  assert.notEqual(page.window.getComputedStyle(page.document.querySelector('[data-testid="sidebarColumn"]')).display, "none");
 });
 
 test("search query navigation resets virtual ordering even when the pathname stays the same", async t => {
