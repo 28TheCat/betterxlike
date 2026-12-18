@@ -33,7 +33,108 @@
     ownedElements.add(element);
   }
 
+  const actionRows = new Map();
+  const actionResize = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      const state = actionRows.get(target);
+      if (state && state.width !== contentRect.width) {
+        state.width = contentRect.width;
+        state.dirty = true;
+        schedule();
+      }
+    }
+  }) : null;
+
+  function actionsCrowded(row) {
+    const bounds = row.getBoundingClientRect();
+    if (!bounds.width) return false;
+    const boxes = [];
+    const range = document.createRange();
+    for (const control of row.querySelectorAll('button, [role="button"], a[href]')) {
+      if (!control.getClientRects().length) continue;
+      // Flex slots can be narrower than their contents. Measure the actual
+      // glyphs (including separators and suffixes) and icon, not the slot.
+      const parts = [...control.querySelectorAll("svg")].map(icon => icon.getBoundingClientRect());
+      const texts = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const node = texts.currentNode;
+        if (!/\p{N}/u.test(node.data) || node.parentElement.closest("svg")) continue;
+        range.selectNodeContents(node);
+        parts.push(...range.getClientRects());
+      }
+      const visible = parts.filter(rect => rect.width > 0);
+      if (visible.length) boxes.push({
+        left: Math.min(...visible.map(rect => rect.left)),
+        right: Math.max(...visible.map(rect => rect.right))
+      });
+    }
+    boxes.sort((a, b) => a.left - b.left);
+    return boxes.some((box, i) => box.left < bounds.left - 1 || box.right > bounds.right + 1 ||
+      (i > 0 && box.left - boxes[i - 1].right < 5));
+  }
+
+  const shortCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+  function resetActions(row) {
+    row.removeAttribute("data-bxl-actions");
+    row.style.removeProperty("--bxl-action-scale");
+    for (const label of row.querySelectorAll("[data-bxl-short-count]")) {
+      label.removeAttribute("data-bxl-short-count");
+    }
+  }
+
+  function compactActions(row) {
+    row.setAttribute("data-bxl-actions", "compact");
+    for (const label of row.querySelectorAll('button span, [role="button"] span, a[href] span')) {
+      if (label.childElementCount) continue;
+      const raw = label.textContent.trim();
+      if (!/^(?:\d{4,}|\d{1,3}(?:[,\u00a0\u202f ]\d{3})+)$/.test(raw)) continue;
+      const short = shortCount.format(Number(raw.replace(/\D/g, "")));
+      if (short.length < raw.length) label.setAttribute("data-bxl-short-count", short);
+    }
+  }
+
+  function fitActions(grid) {
+    const rows = new Set(grid?.querySelectorAll(
+      '[data-bxl-cell="tweet"] article [role="group"]:has([data-testid="reply"], [data-testid="like"], [data-testid="unlike"])'
+    ));
+    for (const row of actionRows.keys()) {
+      if (rows.has(row)) continue;
+      actionResize?.unobserve(row);
+      resetActions(row);
+      actionRows.delete(row);
+    }
+    let pending = [];
+    for (const row of rows) {
+      const state = actionRows.get(row);
+      if (state && !state.dirty && actionResize) continue;
+      if (!state) actionResize?.observe(row);
+      actionRows.set(row, { width: state?.width, dirty: false });
+      resetActions(row);
+      pending.push(row);
+    }
+    // Batch reads per pass. Try redistributing space before reducing text.
+    for (const mode of ["space", "12", "11", "10"]) {
+      pending = pending.filter(actionsCrowded);
+      if (!pending.length) break;
+      for (const row of pending) row.setAttribute("data-bxl-actions", mode);
+    }
+    const compact = pending.filter(actionsCrowded);
+    compact.forEach(compactActions);
+    // Scale only the items so the gaps and the observed row width stay fixed.
+    const scales = compact.map(row => {
+      const items = [...row.children].filter(item => item.getClientRects().length);
+      const available = row.clientWidth - 5 * (items.length - 1);
+      const needed = items.reduce((sum, item) => sum + item.getBoundingClientRect().width, 0);
+      return available > 0 && needed > available ? (available - 1) / needed : 1;
+    });
+    compact.forEach((row, i) => {
+      if (scales[i] < 1) row.style.setProperty("--bxl-action-scale", String(scales[i]));
+    });
+  }
+
   function restore() {
+    fitActions(null);
     videos.clear();
     document.documentElement.removeAttribute(FLAG);
     document.documentElement.removeAttribute("data-bxl-path");
@@ -233,6 +334,7 @@
       if (!tweet) cell.removeAttribute("data-bxl-index");
     }
     layout.update(grid);
+    fitActions(grid);
     videos.update(grid);
   }
 
@@ -242,7 +344,15 @@
 
   // Ignore our own data attributes; observing them would create an update loop.
   const observer = new MutationObserver(records => {
-    if (records.some(record => record.attributeName !== "style" || layout.styleChanged(record.target))) schedule();
+    for (const record of records) {
+      const target = record.target.parentElement;
+      const row = (record.target.nodeType === 1 ? record.target : target)?.closest('[role="group"]');
+      const state = actionRows.get(row);
+      if (state && record.target === row && record.attributeName === "style") continue;
+      if (state) state.dirty = true;
+      if (state || (record.type !== "characterData" &&
+          (record.attributeName !== "style" || layout.styleChanged(record.target)))) schedule();
+    }
   });
   addEventListener("popstate", schedule);
   addEventListener("resize", schedule);
@@ -251,6 +361,7 @@
     if (routeTimer) return;
     observer.observe(document.documentElement, {
       childList: true,
+      characterData: true,
       subtree: true,
       attributes: true,
       attributeFilter: ["data-testid", "style", "autoplay"]
@@ -263,6 +374,7 @@
   }
   addEventListener("pagehide", () => {
     observer.disconnect();
+    fitActions(null);
     layout.suspend();
     videos.clear();
     cancelAnimationFrame(frame);

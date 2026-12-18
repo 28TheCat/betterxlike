@@ -217,6 +217,59 @@ html[data-bxl-active] [data-bxl-cell="tweet"] [data-testid="tweetText"] {
   overflow-wrap: anywhere !important;
 }
 
+html[data-bxl-active] [data-bxl-cell="tweet"] article [role="group"]:has([data-testid="reply"], [data-testid="like"], [data-testid="unlike"]) {
+  flex-wrap: nowrap !important;
+  white-space: nowrap !important;
+}
+
+/* Only rows whose visible counts crowd another action get these rules. */
+html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions] {
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions] > * {
+  flex: 0 0 auto !important;
+  width: max-content !important;
+}
+
+[data-bxl-actions="12"] { --bxl-count-size: 12px; }
+[data-bxl-actions="11"] { --bxl-count-size: 11px; }
+[data-bxl-actions="10"], [data-bxl-actions="compact"] { --bxl-count-size: 10px; }
+
+html[data-bxl-active] [data-bxl-actions]:not([data-bxl-actions="space"])
+  :is(button, [role="button"], a) :is(span, [data-testid="app-text-transition-container"]) {
+  font-size: var(--bxl-count-size) !important;
+}
+
+html[data-bxl-active] [data-bxl-actions]:not([data-bxl-actions="space"])
+  [data-testid="app-text-transition-container"] {
+  padding-inline: 2px !important;
+}
+
+html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] {
+  column-gap: 5px !important;
+}
+
+html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] > * {
+  transform: scale(var(--bxl-action-scale, 1)) !important;
+  transform-origin: center right !important;
+  min-width: 0 !important;
+}
+
+html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] :is(button, [role="button"], a) span[data-bxl-short-count] {
+  font-size: 0 !important;
+}
+
+[data-bxl-actions="compact"] [data-bxl-short-count]::after {
+  content: attr(data-bxl-short-count);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 /* Loading, retry, and empty-state cells keep the entire row. */
 html[data-bxl-active] [data-bxl-layout="flow"] > [data-bxl-cell="other"] {
   grid-column: 1 / -1 !important;
