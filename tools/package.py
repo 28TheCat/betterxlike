@@ -11,7 +11,7 @@ args = parser.parse_args()
 manifest = json.loads((root / "manifest.json").read_text())
 assets = {"manifest.json", manifest["action"]["default_popup"], "popup.js", "popup.css"}
 if not args.store:
-    assets.update(["README.md", "README.en.md", "README.ja.md"])
+    assets.update(["README.md", "README.en.md", "README.ja.md", "README.zh-CN.md"])
 assets.update(str(file.relative_to(root)) for file in (root / "_locales").glob("*/messages.json"))
 assets.update(manifest["icons"].values())
 for script in manifest["content_scripts"]:

@@ -9,7 +9,9 @@ function setup({ enabled = true, pageModes, tweetPopup = false, readError = fals
   const dom = new JSDOM(fs.readFileSync(path.join(root, "popup.html"), "utf8"), { runScripts: "outside-only" });
   const { window } = dom;
   const writes = [];
-  const messages = JSON.parse(fs.readFileSync(path.join(root, "_locales", ["ko", "ja"].includes(locale.toLowerCase().split(/[-_]/)[0]) ? locale.toLowerCase().split(/[-_]/)[0] : "en", "messages.json"), "utf8"));
+  const language = locale.toLowerCase().replace(/-/g, "_");
+  const languageCode = language.startsWith("zh") ? "zh_CN" : language.split("_")[0];
+  const messages = JSON.parse(fs.readFileSync(path.join(root, "_locales", ["ko", "ja", "zh_CN"].includes(languageCode) ? languageCode : "en", "messages.json"), "utf8"));
   window.chrome = {
     i18n: {
       getUILanguage: () => locale,
@@ -144,11 +146,13 @@ test("all three catalogs cover popup and manifest messages, including count plac
   const ja = JSON.parse(fs.readFileSync(path.join(root, "_locales/ja/messages.json"), "utf8"));
   assert.deepEqual(Object.keys(en).sort(), Object.keys(ko).sort());
   assert.deepEqual(Object.keys(en).sort(), Object.keys(ja).sort());
+  const zh = JSON.parse(fs.readFileSync(path.join(root, "_locales/zh_CN/messages.json"), "utf8"));
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort());
   const html = fs.readFileSync(path.join(root, "popup.html"), "utf8");
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
   assert.equal(manifest.default_locale, "en");
   const keys = [...html.matchAll(/data-i18n="([^" ]+)"/g), ...JSON.stringify(manifest).matchAll(/__MSG_(\w+)__/g)].map(match => match[1]);
-  for (const catalog of [en, ko, ja]) {
+  for (const catalog of [en, ko, ja, zh]) {
     for (const key of keys) assert.ok(catalog[key]?.message, key);
     assert.equal(catalog.statusGrid.placeholders.count.content, "$1");
     assert.ok(catalog.extensionDescription.message.length <= 132);
@@ -191,6 +195,17 @@ test("Japanese read and write errors are localized and leave saved preferences i
   assert.match(write.status.textContent, /設定を保存できませんでした/);
   assert.equal(write.toggle.checked, true);
   assert.equal(write.window.document.documentElement.lang, "ja");
+});
+
+test("Simplified Chinese popup localizes labels and recognizes regional browser locales", t => {
+  const page = setup({ locale: "zh-CN", pageModes: { home: "native" } }); t.after(page.close);
+  const doc = page.window.document;
+  assert.equal(doc.documentElement.lang, "zh-CN");
+  assert.equal(doc.querySelector("legend").textContent, "按页面设置布局");
+  assert.equal(doc.querySelector('label[for="mode-search"] span').textContent, "搜索结果");
+  assert.equal(doc.querySelector('#mode-home option[value="native"]').textContent, "默认列表");
+  assert.match(page.status.textContent, /2 个页面/);
+  for (const element of doc.querySelectorAll('[data-i18n]')) assert.ok(element.textContent.trim());
 });
 
 

@@ -1,10 +1,10 @@
 # Better X Likes
 
-[한국어](README.md) | English | [Japanese](README.ja.md)
+[한국어](README.md) | English | [Japanese](README.ja.md) | [简体中文](README.zh-CN.md)
 
 A Chrome extension that displays **X home, search results, profiles, bookmarks and likes in responsive grids with 1–4 posts per row**. Choose **Grid / Default list** separately for each page in the popup. Grid pages hide the right search, trends and suggested follows sidebar while keeping the left navigation.
 
-The popup and extension description support Korean, English and Japanese. Chrome selects the language from its interface language; unsupported languages fall back to English. Your layout preferences stay the same when the language changes. Interface localization is separate from the optional X translation button in the post popup.
+The popup and extension description support Korean, English, Japanese and Simplified Chinese. Chrome selects the language from its interface language; unsupported languages fall back to English. Your layout preferences stay the same when the language changes. Interface localization is separate from the optional X translation button in the post popup.
 
 ## Tweet detail popup
 

@@ -1,8 +1,9 @@
 "use strict";
 
 const message = (key, substitutions) => chrome.i18n.getMessage(key, substitutions);
-const uiLanguage = chrome.i18n.getUILanguage().toLowerCase().split(/[-_]/)[0];
-document.documentElement.lang = ["ko", "ja"].includes(uiLanguage) ? uiLanguage : "en";
+const uiLanguage = chrome.i18n.getUILanguage().toLowerCase().replace(/-/g, "_");
+const locale = uiLanguage.startsWith("zh") ? "zh_CN" : uiLanguage.split("_")[0];
+document.documentElement.lang = ["ko", "ja", "zh_CN"].includes(locale) ? (locale === "zh_CN" ? "zh-CN" : locale) : "en";
 for (const element of document.querySelectorAll("[data-i18n]")) {
   element.textContent = message(element.dataset.i18n);
 }
