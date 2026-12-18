@@ -208,8 +208,13 @@ html[data-bxl-active] [data-bxl-layout="virtual"] > [data-bxl-cell] > * {
   pointer-events: auto !important;
 }
 
-html[data-bxl-active] [data-bxl-layout="virtual"] [data-bxl-card] {
+html[data-bxl-active] [data-bxl-layout="virtual"] > [data-bxl-cell] > [data-bxl-card] {
   transform: translateY(var(--bxl-rise, 0px)) !important;
+}
+
+/* Keep sibling controls (e.g. retry) together with the first loading element. */
+html[data-bxl-active] [data-bxl-layout="virtual"] > [data-bxl-cell="other"] > :not(:first-child) {
+  translate: 0 var(--bxl-notice-rise, 0px);
 }
 
 html[data-bxl-active] [data-bxl-cell="tweet"] > [data-bxl-card] {

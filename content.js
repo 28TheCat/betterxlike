@@ -9,6 +9,7 @@
     "data-bxl-profile-overlap", "data-bxl-thread"];
   const SIDEBAR_CONTENT = '[data-testid="SearchBox_Search_Input"], [data-testid="trend"], [data-testid="UserCell"]';
   const FOLLOW_CONTENT = '[data-testid="UserCell"], [data-testid="whoToFollow"], a[href*="/i/connect_people"]';
+  const LOADING = '[role="progressbar"], [aria-busy="true"]';
   const FOLLOW_TITLES = new Set(["팔로우 추천", "Who to follow", "You might like", "おすすめユーザー"]);
   const ownedElements = new Set();
   // Wait for the saved setting before painting, so disabled users see no flash.
@@ -16,6 +17,7 @@
   let pageModes = BxlPages.normalize();
   let frame = 0;
   let routeTimer = 0;
+  let emptySince = null;
   const routeKey = () => location.pathname + location.search;
   let lastPath = routeKey();
   let collectionPath = routeKey();
@@ -135,6 +137,7 @@
   }
 
   function restore() {
+    emptySince = null;
     fitActions(null);
     videos.clear();
     document.documentElement.removeAttribute(FLAG);
@@ -200,9 +203,28 @@
     }
     const grid = [...candidates].sort((a, b) => b[1] - a[1])[0]?.[0];
     if (!grid) {
+      // X may recycle the entire window between pages. Retain the timeline's
+      // geometry during that handoff, but still restore a real empty state.
+      const previous = layout.grid;
+      if (previous?.dataset.bxlLayout === "virtual" && primary.contains(previous)) {
+        // A recycled tweet wrapper can now contain only the loading controls.
+        // Release its short measurement slot while keeping the placement cache.
+        for (const cell of previous.children) {
+          cell.removeAttribute("data-bxl-cell");
+          cell.removeAttribute("data-bxl-index");
+          cell.removeAttribute("data-bxl-thread");
+        }
+        if (previous.matches(LOADING) || previous.querySelector(LOADING)) {
+          emptySince = null;
+          return;
+        }
+        emptySince ??= performance.now();
+        if (performance.now() - emptySince < 1000) return;
+      }
       if (ownedElements.size) restore();
       return;
     }
+    emptySince = null;
 
     // Remove detached nodes from our bookkeeping, without changing X-owned styles.
     for (const element of ownedElements) {
@@ -327,12 +349,22 @@
       }
     }
     mark(grid, "data-bxl-grid");
-    const cells = [...grid.children];
+    // Leave X's standalone pagination sentinels in their native coordinate
+    // system. Only timeline cells participate in the extension's layout.
+    const cells = [...grid.children].filter(cell => {
+      if (cell.matches('[data-testid="cellInnerDiv"]')) return true;
+      cell.removeAttribute("data-bxl-cell");
+      return false;
+    });
     const recommendations = followRecommendations(cells);
     for (const cell of cells) {
       const tweet = cell.querySelector('article[data-testid="tweet"]');
-      mark(cell, "data-bxl-cell", tweet ? "tweet" : recommendations.has(cell) ? "recommendation" : "other");
-      if (!tweet) cell.removeAttribute("data-bxl-index");
+      const suggestion = recommendations.has(cell) && !cell.matches(LOADING) && !cell.querySelector(LOADING);
+      mark(cell, "data-bxl-cell", tweet ? "tweet" : suggestion ? "recommendation" : "other");
+      if (!tweet) {
+        cell.removeAttribute("data-bxl-index");
+        cell.removeAttribute("data-bxl-thread");
+      }
     }
     layout.update(grid);
     fitActions(grid);
@@ -372,11 +404,11 @@
       characterData: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-testid", "style", "autoplay", "href"]
+      attributeFilter: ["data-testid", "style", "autoplay", "href", "aria-busy", "role"]
     });
     // Fallback for history.pushState() in older Chrome / SPA transitions with no DOM change.
     routeTimer = setInterval(() => {
-      if (lastPath !== routeKey()) schedule();
+      if (lastPath !== routeKey() || (emptySince !== null && performance.now() - emptySince >= 1000)) schedule();
     }, 500);
     schedule();
   }
