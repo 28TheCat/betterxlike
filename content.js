@@ -75,7 +75,17 @@
       (i > 0 && box.left - boxes[i - 1].right < 5));
   }
 
-  const shortCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+  const shortCount = new Intl.NumberFormat("en", {
+    notation: "compact", maximumFractionDigits: 1, compactDisplay: "short"
+  });
+
+  function parseCount(raw) {
+    const value = raw.trim().replace(/[\u00a0\u202f\s]/g, "");
+    if (/^\d+$/.test(value)) return Number(value);
+    const grouped = value.match(/^(\d{1,3})(,\d{3})+$/);
+    if (grouped) return Number(value.replace(/,/g, ""));
+    return null;
+  }
 
   function resetActions(row) {
     row.removeAttribute("data-bxl-actions");
@@ -91,9 +101,10 @@
     for (const label of row.querySelectorAll('button span, [role="button"] span, a[href] span')) {
       if (label.childElementCount) continue;
       const raw = label.textContent.trim();
-      if (!/^(?:\d{4,}|\d{1,3}(?:[,\u00a0\u202f ]\d{3})+)$/.test(raw)) continue;
-      const short = shortCount.format(Number(raw.replace(/\D/g, "")));
-      if (short.length < raw.length) label.setAttribute("data-bxl-short-count", short);
+      const count = parseCount(raw);
+      if (count === null) continue;
+      const short = count < 1000 ? String(count) : shortCount.format(count);
+      if (short !== raw) label.setAttribute("data-bxl-short-count", short);
     }
   }
 
@@ -115,6 +126,7 @@
       actionRows.set(row, { width: state?.width, dirty: false });
       resetActions(row);
       pending.push(row);
+      compactActions(row);
     }
     // Batch reads per pass. Try redistributing space before reducing text.
     for (const mode of ["space", "12", "11", "10"]) {
@@ -123,7 +135,6 @@
       for (const row of pending) row.setAttribute("data-bxl-actions", mode);
     }
     const compact = pending.filter(actionsCrowded);
-    compact.forEach(compactActions);
     // Scale only the items so the gaps and the observed row width stay fixed.
     const scales = compact.map(row => {
       const items = [...row.children].filter(item => item.getClientRects().length);

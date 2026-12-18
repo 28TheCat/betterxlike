@@ -368,6 +368,7 @@ html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions] > * {
   width: max-content !important;
 }
 
+
 [data-bxl-actions="12"] { --bxl-count-size: 12px; }
 [data-bxl-actions="11"] { --bxl-count-size: 11px; }
 [data-bxl-actions="10"], [data-bxl-actions="compact"] { --bxl-count-size: 10px; }
@@ -391,11 +392,11 @@ html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] > * {
   min-width: 0 !important;
 }
 
-html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions="compact"] :is(button, [role="button"], a) span[data-bxl-short-count] {
+html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions] :is(button, [role="button"], a) span[data-bxl-short-count] {
   font-size: 0 !important;
 }
 
-[data-bxl-actions="compact"] [data-bxl-short-count]::after {
+html[data-bxl-active] [data-bxl-cell="tweet"] [data-bxl-actions] [data-bxl-short-count]::after {
   content: attr(data-bxl-short-count);
   font-size: 10px;
   white-space: nowrap;
