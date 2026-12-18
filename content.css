@@ -279,6 +279,16 @@ html[data-bxl-active] [data-bxl-cell="tweet"] article[data-testid="tweet"] {
   article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]) {
     flex-direction: column !important;
     align-items: stretch !important;
+
+    /* Reserve X's 20px line at 15px text, even if the name node is absent. */
+    & > :first-child:not(:only-child),
+    &:has(> :only-child time)::before {
+      min-height: calc(4em / 3) !important;
+    }
+
+    &:has(> :only-child time)::before {
+      content: "";
+    }
   }
 }
 
