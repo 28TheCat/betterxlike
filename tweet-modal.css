@@ -1,5 +1,5 @@
 html[data-bxl-popup-open] { overflow: hidden !important; scrollbar-gutter: stable; }
-#bxl-tweet-dialog { --bxl-bg:#fff; --bxl-fg:#0f1419; --bxl-muted:#536471; --bxl-line:#eff3f4; --bxl-button-line:#cfd9de; --bxl-hover:#0f14191a; color-scheme:light; box-sizing:border-box; width:min(600px,calc(100vw - 32px)); max-width:none; max-height:90dvh; padding:0; border:0; border-radius:16px; background:var(--bxl-bg); color:var(--bxl-fg); font:15px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; overscroll-behavior:contain; }
+#bxl-tweet-dialog { --bxl-bg:#fff; --bxl-fg:#0f1419; --bxl-muted:#536471; --bxl-line:#eff3f4; --bxl-button-line:#cfd9de; --bxl-hover:#0f14191a; color-scheme:light; box-sizing:border-box; width:min(600px,calc(100vw - 32px)); max-width:none; max-height:90dvh; padding:0; border:0; border-radius:16px; background:var(--bxl-bg); color:var(--bxl-fg); font:inherit; overscroll-behavior:contain; }
 #bxl-tweet-dialog[data-theme=dark] { --bxl-bg:#000; --bxl-fg:#e7e9ea; --bxl-muted:#71767b; --bxl-line:#2f3336; --bxl-button-line:#536471; --bxl-hover:#e7e9ea1a; color-scheme:dark; }
 #bxl-tweet-dialog[data-theme=dim] { --bxl-bg:#15202b; --bxl-fg:#f7f9f9; --bxl-muted:#8b98a5; --bxl-line:#38444d; --bxl-button-line:#536471; --bxl-hover:#f7f9f91a; color-scheme:dark; }
 #bxl-tweet-dialog::backdrop { background:rgba(91,112,131,.4); }
@@ -7,25 +7,94 @@ html[data-bxl-popup-open] { overflow: hidden !important; scrollbar-gutter: stabl
 #bxl-tweet-dialog a { color:inherit; text-decoration:none; overflow-wrap:anywhere; }
 #bxl-tweet-dialog a:hover strong { text-decoration:underline; }
 #bxl-tweet-dialog button { color:inherit; background:transparent; font:inherit; cursor:pointer; }
-#bxl-tweet-dialog :is(a,button):focus-visible { outline:2px solid #1d9bf0; outline-offset:3px; }
+#bxl-tweet-dialog :is(a,button):focus-visible { outline:2px solid var(--bxl-accent,#1d9bf0); outline-offset:3px; }
 #bxl-tweet-dialog button:disabled { opacity:.5; cursor:wait; }
 #bxl-tweet-dialog .bxl-reader-close { border:0; border-radius:50%; width:34px; height:34px; padding:0; font:28px/32px Arial,sans-serif; }
 #bxl-tweet-dialog .bxl-reader-close:hover { background:var(--bxl-hover); }
-#bxl-tweet-dialog .bxl-reader-original { border:1px solid var(--bxl-button-line); border-radius:9999px; padding:6px 16px; font-weight:700; font-size:14px; }
+#bxl-tweet-dialog .bxl-reader-original { border:1px solid var(--bxl-button-line); border-radius:9999px; padding:6px 16px; font-weight:700; font-size:.933em; }
 #bxl-tweet-dialog .bxl-reader-original:hover { background:var(--bxl-hover); }
 #bxl-tweet-dialog .bxl-reader-status { margin:16px; color:var(--bxl-muted); }
 #bxl-tweet-dialog .bxl-reader-post { padding:8px 16px 20px; }
-#bxl-tweet-dialog .bxl-reader-author { display:flex; align-items:center; gap:12px; margin-bottom:16px; line-height:20px; }
-#bxl-tweet-dialog .bxl-reader-author strong { display:block; font-weight:700; }
-#bxl-tweet-dialog .bxl-reader-handle { display:block; color:var(--bxl-muted); }
-#bxl-tweet-dialog time { display:block; margin-top:16px; font-size:15px; color:var(--bxl-muted); }
-#bxl-tweet-dialog .bxl-reader-text { white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 12px; font-size:20px; line-height:1.4; }
-#bxl-tweet-dialog .bxl-reader-translate { display:block; border:0; padding:0; margin:0 0 16px; color:#1d9bf0; font-size:13px; }
+#bxl-tweet-dialog .bxl-reader-author { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+#bxl-tweet-dialog .bxl-reader-identity { display:flex; align-items:center; flex-wrap:wrap; min-width:0; column-gap:5px; }
+#bxl-tweet-dialog .bxl-reader-stacked { flex-direction:column; align-items:flex-start; }
+#bxl-tweet-dialog .bxl-reader-name { display:flex; align-items:center; gap:3px; max-width:100%; min-width:0; }
+#bxl-tweet-dialog .bxl-reader-author strong { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#bxl-tweet-dialog .bxl-reader-verified { width:1.2em; height:1.2em; flex:none; fill:currentColor; }
+#bxl-tweet-dialog .bxl-reader-handle { color:var(--bxl-muted); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#bxl-tweet-dialog time { display:block; margin-top:16px; font:inherit; color:var(--bxl-muted); }
+#bxl-tweet-dialog .bxl-reader-text { white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 12px; font:inherit; }
+#bxl-tweet-dialog .bxl-reader-translate { display:block; border:0; padding:0; margin:0 0 16px; color:var(--bxl-accent,#1d9bf0); font-size:.867em; line-height:1.35; }
 #bxl-tweet-dialog .bxl-reader-translate:hover { text-decoration:underline; }
-#bxl-tweet-dialog .bxl-reader-translation-status { font-size:13px; color:var(--bxl-muted); margin:0 0 16px; }
+#bxl-tweet-dialog .bxl-reader-translation-status { font-size:.867em; line-height:1.35; color:var(--bxl-muted); margin:0 0 16px; }
 #bxl-tweet-dialog :is(img,video) { display:block; max-width:100%; max-height:65vh; object-fit:contain; border:1px solid var(--bxl-line); border-radius:16px; box-sizing:border-box; margin-top:12px; }
 #bxl-tweet-dialog img.bxl-reader-avatar { width:40px; height:40px; border:0; border-radius:50%; margin:0; object-fit:cover; flex-shrink:0; }
 #bxl-tweet-dialog .bxl-reader-quote { border:1px solid var(--bxl-line); border-radius:16px; padding:12px; margin-top:12px; }
-#bxl-tweet-dialog .bxl-reader-quote .bxl-reader-text { font-size:15px; }
-#bxl-tweet-dialog .bxl-reader-quote .bxl-reader-author { margin-bottom:8px; }
+#bxl-tweet-dialog .bxl-reader-quote .bxl-reader-author { margin-bottom:8px; gap:6px; }
+#bxl-tweet-dialog .bxl-reader-quote img.bxl-reader-avatar { width:1.35em; height:1.35em; }
 @media(max-width:540px) { #bxl-tweet-dialog { width:calc(100vw - 16px); max-height:94dvh; } }
+#bxl-tweet-dialog .bxl-reader-text a:hover, #bxl-tweet-dialog a:hover time { text-decoration:underline; }
+#bxl-tweet-dialog .bxl-reader-text[hidden] { display:none; }
+#bxl-tweet-dialog .bxl-reader-media { display:grid; grid-template-columns:minmax(0,1fr); gap:3px; margin-top:12px; }
+#bxl-tweet-dialog .bxl-reader-media > a { display:block; min-width:0; }
+#bxl-tweet-dialog .bxl-reader-media :is(img,video) { margin:0 auto; }
+#bxl-tweet-dialog .bxl-reader-media:not([data-count="1"]) { grid-template-columns:repeat(2,minmax(0,1fr)); aspect-ratio:16/10; grid-auto-rows:minmax(0,1fr); }
+#bxl-tweet-dialog .bxl-reader-media[data-count="3"] > :first-child { grid-row:span 2; }
+#bxl-tweet-dialog .bxl-reader-media:not([data-count="1"]) :is(img,video) { width:100%; height:100%; border-radius:8px; max-height:none; }
+#bxl-tweet-dialog .bxl-reader-media:not([data-count="1"]) img { object-fit:cover; }
+#bxl-tweet-dialog .bxl-reader-media > a { min-height:0; }
+#bxl-tweet-dialog .bxl-reader-text a { color:var(--bxl-link,var(--bxl-accent,#1d9bf0)); }
+#bxl-tweet-dialog .bxl-reader-text img.bxl-reader-emoji { display:inline-block; width:1.2em; height:1.2em; vertical-align:-.2em; border:0; border-radius:0; margin:0 .05em; }
+#bxl-tweet-dialog .bxl-reader-language { display:flex; align-items:baseline; gap:.6em; flex-wrap:wrap; font-size:.867em; color:var(--bxl-muted); margin-bottom:8px; }
+#bxl-tweet-dialog .bxl-reader-language button { font-size:inherit; margin:0; }
+#bxl-tweet-dialog .bxl-reader-media a { cursor:zoom-in; }
+#bxl-tweet-dialog .bxl-photo-viewer { position:fixed; inset:0; width:100vw; height:100dvh; max-width:none; max-height:none; padding:0; border:0; margin:0; background:#08090bf5; color:white; overflow:hidden; font:inherit; }
+.bxl-photo-viewer::backdrop { background:#0009; }
+#bxl-tweet-dialog .bxl-photo-toolbar { display:flex; align-items:center; gap:12px; padding:0 12px; height:56px; font-size:14px; font-variant-numeric:tabular-nums; }
+#bxl-tweet-dialog .bxl-photo-toolbar span { margin-right:auto; }
+#bxl-tweet-dialog .bxl-photo-toolbar a { border:1px solid #ffffff70; border-radius:24px; padding:6px 12px; }
+#bxl-tweet-dialog .bxl-photo-viewer button { background:#24272ccc; width:40px; height:40px; border:0; border-radius:50%; font:26px/1 Arial,sans-serif; }
+#bxl-tweet-dialog .bxl-photo-viewer button:hover, #bxl-tweet-dialog .bxl-photo-toolbar a:hover { background:#41454d; }
+#bxl-tweet-dialog :is(.bxl-photo-prev,.bxl-photo-next) { position:absolute; top:50%; left:10px; }
+#bxl-tweet-dialog .bxl-photo-next { left:auto; right:10px; }
+#bxl-tweet-dialog .bxl-photo-stage { display:flex; overflow:auto; overscroll-behavior:contain; height:calc(100% - 56px); }
+#bxl-tweet-dialog .bxl-photo-stage img { flex:none; margin:auto; border:0; border-radius:0; max-width:100%; max-height:100%; cursor:zoom-in; }
+#bxl-tweet-dialog .bxl-photo-stage.zoomed img { width:160vw; max-width:none; max-height:none; cursor:zoom-out; }
+
+#bxl-tweet-dialog .bxl-reader-back { margin-inline-start:6px; margin-inline-end:auto; font-size:21px; }
+#bxl-tweet-dialog .bxl-reader-quote { cursor:pointer; }
+#bxl-tweet-dialog .bxl-reader-quote:hover { border-color:var(--bxl-accent,#1d9bf0); }
+#bxl-tweet-dialog .bxl-reader-quote:focus-visible { outline:2px solid var(--bxl-accent,#1d9bf0); outline-offset:2px; }
+#bxl-tweet-dialog .bxl-reader-media video { accent-color:var(--bxl-accent,#1d9bf0); }
+#bxl-tweet-dialog .bxl-reader-actions:not([hidden]) {
+  display:flex; position:sticky; bottom:0; z-index:1; align-items:center;
+  justify-content:space-around; background:var(--bxl-bg); padding:4px 8px;
+  border-top:1px solid var(--bxl-line); color:var(--bxl-muted);
+}
+#bxl-tweet-dialog .bxl-reader-actions button:not([hidden]) {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  border:0; border-radius:24px; padding:0 10px; min-width:40px; min-height:40px;
+  font-size:.9em; font-variant-numeric:tabular-nums; --action-color:var(--bxl-accent,#1d9bf0);
+}
+#bxl-tweet-dialog .bxl-action-icon { width:1.4em; height:1.4em; fill:currentColor; }
+#bxl-tweet-dialog .bxl-reader-actions button[data-action=like] { --action-color:#f91880; }
+#bxl-tweet-dialog .bxl-reader-actions button[data-action=retweet] { --action-color:#00ba7c; }
+#bxl-tweet-dialog .bxl-reader-actions button:is([aria-pressed=true],:enabled:hover) { color:var(--action-color); }
+#bxl-tweet-dialog .bxl-reader-actions button:enabled:hover { background:color-mix(in srgb,var(--action-color) 12%,transparent); }
+#bxl-tweet-dialog .bxl-reader-actions button:disabled { cursor:default; }
+
+/* Keep the reading origin fixed as a short preview grows into a full post. */
+#bxl-tweet-dialog { margin-block-start:5dvh; scrollbar-gutter:stable; overflow-anchor:none; }
+#bxl-tweet-dialog .bxl-reader-media > span { display:block; min-width:0; min-height:0; }
+#bxl-tweet-dialog .bxl-reader-media[data-count="3"] > span:first-child { grid-row:span 2; }
+#bxl-tweet-dialog .bxl-reader-media[data-count="1"] {
+  width:min(100%,calc(65vh * var(--media-ratio,1.77778)));
+  aspect-ratio:var(--media-ratio,1.77778);
+  margin-inline:auto;
+  grid-template-rows:minmax(0,1fr);
+}
+#bxl-tweet-dialog .bxl-reader-media[data-count="1"] :is(img,video) {
+  width:100%; height:100%; max-height:none; background:var(--bxl-hover);
+}
+#bxl-tweet-dialog .bxl-reader-media img { background-position:center; background-repeat:no-repeat; background-size:cover; }
+#bxl-tweet-dialog .bxl-reader-media[data-count="1"] img { background-size:contain; }

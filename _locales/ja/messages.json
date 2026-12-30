@@ -3,7 +3,7 @@
     "message": "Better X Likes"
   },
   "extensionDescription": {
-    "message": "Xのホーム・検索結果・プロフィール・ブックマーク・いいねを1〜4列のグリッドで表示。画面ごとに標準の一覧表示も選べます。"
+    "message": "Xのホーム・検索結果・プロフィール・ブックマーク・いいねを1〜5列のグリッドで表示。画面ごとに標準の一覧表示も選べます。"
   },
   "popupTagline": {
     "message": "Xのポストをひと目で。"
@@ -69,7 +69,7 @@
     "message": "自分のいいねを開く"
   },
   "gridSummary": {
-    "message": "1〜4列 · サイドバー非表示 · 動画は手動再生"
+    "message": "1〜5列 · サイドバー非表示 · 動画は手動再生"
   },
   "profileHint": {
     "message": "自分と他のユーザーのプロフィールに適用"
@@ -86,6 +86,8 @@
   "readerOriginal": {
     "message": "Xで開く"
   },
+  "readerBack": {"message": "前のポストに戻る"},
+  "readerQuote": {"message": "引用ポストを表示"},
   "readerClose": {
     "message": "閉じる"
   },
@@ -98,6 +100,16 @@
   "readerTranslate": {
     "message": "ポストを翻訳"
   },
+  "readerActionreply": {"message": "返信"},
+  "readerActionretweet": {"message": "リポスト"},
+  "readerActionlike": {"message": "いいね"},
+  "readerActionbookmark": {"message": "ブックマーク"},
+  "readerFrom": {"message": "{lang}から翻訳"},
+  "readerPrev": {"message": "前の画像"},
+  "readerNext": {"message": "次の画像"},
+  "readerFull": {"message": "元画像を表示"},
+  "readerZoom": {"message": "拡大・縮小"},
+  "readerPhoto": {"message": "画像を表示"},
   "readerShowOriginal": {
     "message": "原文を表示"
   },
@@ -106,5 +118,11 @@
   },
   "readerTranslationError": {
     "message": "翻訳を読み込めませんでした。再試行するか、Xで開いてください。"
+  },
+  "maxColumns": {
+    "message": "最大列数"
+  },
+  "gridGap": {
+    "message": "グリッドの間隔"
   }
 }

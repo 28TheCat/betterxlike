@@ -1,7 +1,7 @@
 // Local-only launch artwork renderer. Serves synthetic posts, never reads X.
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'../..');
-const assets=new Set(['/content.css','/pages.js','/layout.js','/video.js','/content.js','/icons/icon-128.png',
+const assets=new Set(['/content.css','/pages.js','/layout-strategies.js','/layout-history.js','/layout-threads.js','/layout-scroll.js','/layout-measurements.js','/layout.js','/video.js','/content.js','/icons/icon-128.png',
  '/marketing/x-launch/index.html','/marketing/x-launch/grid.png','/marketing/x-launch/native.png',
  '/marketing/x-launch/two-columns.png','/marketing/x-launch/one-column.png']);
 http.createServer((req,res)=>{

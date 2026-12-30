@@ -2,7 +2,7 @@
 
 [한국어](README.md) | English | [Japanese](README.ja.md) | [简体中文](README.zh-CN.md)
 
-A Chrome extension that displays **X home, search results, profiles, bookmarks and likes in responsive grids with 1–4 posts per row**. Choose **Grid / Default list** separately for each page in the popup. Grid pages hide the right search, trends and suggested follows sidebar while keeping the left navigation.
+A Chrome extension that displays **X home, search results, profiles, bookmarks and likes in responsive grids with 1–5 posts per row**. Choose **Grid / Default list** separately for each page in the popup. Grid pages hide the right search, trends and suggested follows sidebar while keeping the left navigation.
 
 The popup and extension description support Korean, English, Japanese and Simplified Chinese. Chrome selects the language from its interface language; unsupported languages fall back to English. Your layout preferences stay the same when the language changes. Interface localization is separate from the optional X translation button in the post popup.
 
@@ -12,7 +12,9 @@ The local source adds an opt-in **Open tweets in a popup** setting. Clicking a g
 
 **Translate post** uses X's translation service and language preference. **Show original** restores the original text. Translation failures keep the original visible and allow retrying. Colors follow X's current light or dark theme.
 
-Post and translation data are requested directly from X in the current page using your existing session, without creating tabs. Current query definitions are read from X's public script without executing downloaded code. Authentication headers stay in page memory and are never forwarded to the extension or saved. Posts are not sent to a separate server or stored persistently. No additional permissions or API keys are needed. Use **Open in X** for replies and reactions. X API changes or unavailable translations may cause loading to fail.
+Post and translation data are requested directly from X in the current page using your existing session, without creating tabs. Current query definitions are read from X's public script without executing downloaded code. Authentication headers stay in page memory and are never forwarded to the extension or saved. Posts are not sent to a separate server or stored persistently. No additional permissions or API keys are needed. Use **Open in X** to read replies. X API changes or unavailable translations may cause loading to fail.
+
+Reopening a post restores your reading position. The tab keeps up to 100 positions in memory until reload. The popup mirrors available Like, Bookmark, Repost and Reply controls from the grid. X handles repost confirmation and opens its composer for replies.
 
 ## Install or update locally
 
@@ -39,7 +41,7 @@ From version 1.5.4, new installations or missing page preferences default to **G
 
 Post details, messages, notifications, Explore, follower lists and pages without a tweet timeline keep X’s original layout. Selecting **Default list** restores X’s layout, sidebar and video behavior for that page.
 
-Available content widths of at least 1060px, 800px and 540px produce four, three and two columns respectively. Below 540px, posts appear in one column. Resizing the window updates the layout automatically.
+The default maximum is four columns with 16px spacing. The popup lets you choose a maximum of 1–5 columns and spacing of 8, 16, 24 or 32px. At 16px spacing, widths of 1320px, 1060px, 800px and 540px allow five, four, three and two columns respectively. Spacing adjusts these thresholds. Resizing updates the layout automatically.
 
 The extension styles existing X elements rather than copying posts. Links, buttons, media controls and X’s own text truncation remain in place. X keeps control of virtual scrolling and loading; the extension adjusts measured cell slots and positions cards inside them.
 

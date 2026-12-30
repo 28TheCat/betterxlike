@@ -3,13 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const layoutSource = require('./layout-scripts.cjs');
 
 for (const strategy of ['RowGridStrategy', 'MasonryStrategy']) {
   test(strategy + ' preserves a thread across partial unmount, resize and reorder', t => {
     const dom = new JSDOM('<div id="grid"></div>', {runScripts:'outside-only'});
     t.after(() => dom.window.close());
     const {window} = dom;
-    window.eval(fs.readFileSync(path.join(__dirname, '..', 'layout.js'), 'utf8'));
+    window.eval(layoutSource);
     const Grid = window.BxlVirtualGrid;
     const layout = new Grid((el,k,v='') => el.setAttribute(k,v), () => {}, new Grid[strategy]());
     const grid = window.document.querySelector('#grid');
@@ -55,7 +56,7 @@ test('cached native offsets cannot misalign rows during remount or late media gr
     `<div data-bxl-cell="tweet" style="position:absolute;transform:translateY(${1000 + index * 100}px)"><div><article data-testid="tweet"><a href="/u/status/${index + 1}"><time>now</time></a></article></div></div>`).join('')}</div>`, { runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const { window } = dom;
-  window.eval(fs.readFileSync(path.join(__dirname, '..', 'layout.js'), 'utf8'));
+  window.eval(layoutSource);
   const layout = new window.BxlVirtualGrid((element, name, value = '') => element.setAttribute(name, value), () => {});
   t.after(() => layout.clear());
   const grid = window.document.querySelector('#grid');
@@ -91,7 +92,7 @@ test('stable updates and media growth touch only mounted rows after a long scrol
   const dom = new JSDOM('<div id="grid"><div data-bxl-cell="tweet" style="position:absolute;transform:translateY(100px)"><div><article data-testid="tweet"><a href="/u/status/1"><time>now</time></a></article></div></div></div>', { runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const { window } = dom;
-  window.eval(fs.readFileSync(path.join(__dirname, '..', 'layout.js'), 'utf8'));
+  window.eval(layoutSource);
   const layout = new window.BxlVirtualGrid((element, name, value = '') => element.setAttribute(name, value), () => {});
   t.after(() => layout.clear());
   const grid = window.document.querySelector('#grid');

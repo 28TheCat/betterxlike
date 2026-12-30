@@ -38,7 +38,8 @@
   const timeline=url=>/\/(?:HomeTimeline|HomeLatestTimeline|SearchTimeline|UserTweets|UserTweetsAndReplies|UserMedia|Likes|Bookmarks|BookmarkFolderTimeline|ListLatestTweetsTimeline)$/.test(url.pathname);
   function readReplies(data) {
     const stack=[data],pairs=[];
-    while(stack.length){
+    let visited=0;
+    while(stack.length && visited++<50000){
       const item=stack.pop();
       if(!item || typeof item!=='object')continue;
       const parent=item.legacy?.in_reply_to_status_id_str;
@@ -73,10 +74,14 @@
     let inspect=false;
     try {
       const url=endpoint(typeof input==='string' || input instanceof URL ? String(input) : input?.url);
-      if(url){const request=new Request(input instanceof Request ? input : url.href,args[0]);if(request.method==='GET'){
-        remember({url,headers:[...request.headers]});
-        inspect=timeline(url);
-      }}
+      if(url){
+        const method=(args[0]?.method||(input instanceof Request?input.method:'GET')).toUpperCase();
+        if(method==='GET'){
+          const headersSource=args[0]?.headers??(input instanceof Request?input.headers:null);
+          remember({url,headers:headersSource?[...new Headers(headersSource)]:[]});
+          inspect=timeline(url);
+        }
+      }
     }catch{}
     const response=Reflect.apply(nativeFetch,this,[input,...args]);
     if(inspect)response.then(r=>r.ok && r.clone().json()).then(readReplies).catch(()=>{});
@@ -85,6 +90,38 @@
   const emit=(job,payload)=>{
     if(current===job)document.dispatchEvent(new CustomEvent('bxl-reader-response',{detail:JSON.stringify({token:job.token,...payload})}));
   };
+  function parseStringArray(raw) {
+    return raw ? Array.from(raw.matchAll(/(['"])([^'"]*)\1/g), m => m[2]) : [];
+  }
+  function extractOperation(source, name) {
+    const opMatch = source.match(new RegExp(`operationName\\s*:\\s*(['"])${name}\\1`));
+    if (!opMatch) return null;
+    let start = opMatch.index, depth = 0;
+    while (start >= 0) {
+      const ch = source[start];
+      if (ch === '}') depth++;
+      else if (ch === '{') { if (depth === 0) break; depth--; }
+      start--;
+    }
+    if (start < 0) return null;
+    let end = start; depth = 0;
+    while (end < source.length) {
+      const ch = source[end];
+      if (ch === '{') depth++;
+      else if (ch === '}') { depth--; if (depth === 0) { end++; break; } }
+      end++;
+    }
+    const block = source.slice(start, end);
+    const idMatch = block.match(/queryId\s*:\s*(['"])([\w-]+)\1/);
+    if (!idMatch) return null;
+    const featuresMatch = block.match(/featureSwitches\s*:\s*\[([^\]]*)\]/);
+    const fieldsMatch = block.match(/fieldToggles\s*:\s*\[([^\]]*)\]/);
+    return {
+      id: idMatch[2],
+      features: parseStringArray(featuresMatch?.[1]),
+      fields: parseStringArray(fieldsMatch?.[1])
+    };
+  }
   // Query IDs change with X releases. Read just the metadata of the public main
   // bundle already linked by this page, without evaluating downloaded code.
   async function loadDefinitions(signal) {
@@ -96,9 +133,9 @@
     const source=await response.text();
     const result={};
     for(const name of ['TweetResultByRestId']){
-      const match=source.match(new RegExp('queryId:"([\\w-]+)",operationName:"'+name+'",operationType:"query",metadata:\\{featureSwitches:(\\[[^\\]]*\\]),fieldToggles:(\\[[^\\]]*\\])'));
-      if(!match)throw new Error('No query metadata');
-      result[name]={id:match[1],features:JSON.parse(match[2]),fields:JSON.parse(match[3])};
+      const op=extractOperation(source,name);
+      if(!op)throw new Error('No query metadata');
+      result[name]=op;
     }
     definitions=result;return result;
   }
@@ -115,8 +152,10 @@
     if(!response.ok)throw new Error('Read failed');
     const data=await response.json();
     if(data.errors?.length && !data.data)throw new Error('Read failed');
-    const posts=BxlTweetData.collect(data).filter(post=>post.id===job.id);
+    const direct=BxlTweetData.normalize(data?.data?.tweetResult?.result);
+    const posts=(direct && direct.id===job.id)?[direct]:BxlTweetData.collect(data).filter(post=>post.id===job.id);
     if(!posts.length)throw new Error('Post unavailable');
+    job.quote=posts[0].quote ? {id:posts[0].quote.id} : null;
     for(let i=0;i<posts.length;i+=500)emit(job,{type:'data',posts:posts.slice(i,i+500)});
     return data;
   }
@@ -128,14 +167,25 @@
         if(current!==job)return;
       }
       if(!sessionHeaders)throw new Error('No session');
-      job.definitions=await loadDefinitions(job.abort.signal);
-      await query(job,'TweetResultByRestId');
+      const cached=Boolean(definitions);
+      try {
+        job.definitions=await loadDefinitions(job.abort.signal);
+        await query(job,'TweetResultByRestId');
+      } catch (err) {
+        if(!cached || job.abort.signal.aborted)throw err;
+        definitions=null;
+        job.definitions=await loadDefinitions(job.abort.signal);
+        await query(job,'TweetResultByRestId');
+      }
     }catch{emit(job,{type:'error'});}
   }
-  async function translate(job) {
-    if(job.translating)return;
-    if(job.translation){emit(job,{type:'translation',text:job.translation});return;}
-    job.translating=true;
+  async function translate(job,quoted) {
+    const target=quoted ? job.quote : job;
+    if(!target)return;
+    const respond=data=>emit(job,{type:'translation',...(quoted?{quoted:true}:{}),...data});
+    if(target.translating)return;
+    if(target.translation){respond({text:target.translation});return;}
+    target.translating=true;
     const controller=new AbortController();
     const abort=()=>controller.abort();
     job.abort.signal.addEventListener('abort',abort,{once:true});
@@ -143,27 +193,35 @@
     try {
       // Same read endpoint used by X's translation button. X chooses the target
       // language from its own x-twitter-client-language session header.
-      const path=`/i/api/1.1/strato/column/None/tweetId=${job.id},destinationLanguage=None,translationSource=Some(X),feature=None,timeout=None,onlyCached=None/translation/service/translateTweet`;
+      const path=`/i/api/1.1/strato/column/None/tweetId=${target.id},destinationLanguage=None,translationSource=Some(X),feature=None,timeout=None,onlyCached=None/translation/service/translateTweet`;
       const response=await nativeFetch(new URL(path,location.origin).href,{method:'GET',headers:sessionHeaders,credentials:'same-origin',signal:controller.signal,redirect:'error'});
       if(!response.ok)throw new Error('Translation failed');
       const data=await response.json();
       if(typeof data.translation!=='string' || !data.translation.trim() || data.translation.length>50000)throw new Error('Translation unavailable');
-      job.translation=data.translation;
-      emit(job,{type:'translation',text:job.translation});
-    }catch{emit(job,{type:'translation',error:true});}
-    finally{clearTimeout(timeout);job.abort.signal.removeEventListener('abort',abort);job.translating=false;}
+      target.translation=data.translation;
+      respond({text:target.translation});
+    }catch{respond({error:true});}
+    finally{clearTimeout(timeout);job.abort.signal.removeEventListener('abort',abort);target.translating=false;}
   }
   document.addEventListener('bxl-reader-request',event=>{
     if(typeof event.detail!=='string' || event.detail.length>1000)return;
     let message;try{message=JSON.parse(event.detail);}catch{return;}
     if(!message || typeof message!=='object')return;
     if(message.type==='close' && current?.token===message.token){current.abort.abort();current=null;return;}
-    if(message.type==='translate' && current?.token===message.token){void translate(current);return;}
+    if(message.type==='translate' && current?.token===message.token){void translate(current,message.quoted===true);return;}
+    if(message.type==='back' && current?.token===message.token && current.parent){
+      const parent=current.parent;
+      current.abort.abort();
+      current={...parent,abort:new AbortController(),translating:false};
+      return;
+    }
     if(message.type!=='open' || !/^\d{1,25}$/.test(message.id) || !/^[\w-]{1,80}$/.test(message.token))return;
     // Requests are only available while the extension's grid popup is mounted.
     if(!document.documentElement.hasAttribute('data-bxl-popup-open') || !document.getElementById('bxl-tweet-dialog'))return;
+    const parent=current && message.parentToken===current.token && current.quote?.id===message.id
+      ? {id:current.id,token:current.token,quote:{id:message.id},parent:current.parent} : null;
     current?.abort.abort();
-    const job={id:message.id,token:message.token,abort:new AbortController(),translating:false,translation:null};current=job;
+    const job={id:message.id,token:message.token,abort:new AbortController(),translating:false,translation:null,parent};current=job;
     void load(job);
   });
   addEventListener('pagehide',()=>{current?.abort.abort();current=null;sessionHeaders=null;});

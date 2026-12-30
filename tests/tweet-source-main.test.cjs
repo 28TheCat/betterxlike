@@ -2,15 +2,16 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 const tick=()=>new Promise(setImmediate);
 const post=id=>({__typename:'Tweet',rest_id:id,legacy:{full_text:'post',in_reply_to_status_id_str:id==='123'?null:'123'},core:{user_results:{result:{core:{screen_name:'writer',name:'Writer'}}}}});
 const response=(id,cursor)=>({data:{tweet:post(id),cursor:cursor?{cursorType:'Bottom',value:cursor}:null}});
-function setup(){
+function setup(mockFetch){
  const dom=new JSDOM('<html data-bxl-popup-open><head><script src="https://abs.twimg.com/responsive-web/client-web/main.test.js"></script></head><body><dialog id="bxl-tweet-dialog"></dialog></body></html>',{url:'https://x.com/home',runScripts:'outside-only'});const w=dom.window;
  class XHR extends w.EventTarget {open(){}setRequestHeader(){}send(){}}
  const calls=[],events=[];let translation={translation:'번역된 본문'},root=response('123'),pause=null;
  w.XMLHttpRequest=XHR;w.Request=global.Request;
  w.fetch=async(url,options)=>{
   calls.push({url:String(url),options});
+  if(mockFetch)return mockFetch(url,options);
   if(String(url).endsWith('/Likes'))return new Response(JSON.stringify(root));
-  if(String(url).startsWith('https://abs.twimg.com/'))return {ok:true,text:async()=>['TweetDetail','TweetResultByRestId'].map(name=>'queryId:"current-'+name+'",operationName:"'+name+'",operationType:"query",metadata:{featureSwitches:["known_feature","longform_notetweets_consumption_enabled"],fieldToggles:["withArticlePlainText"]}').join('')};
+  if(String(url).startsWith('https://abs.twimg.com/'))return {ok:true,text:async()=>['TweetDetail','TweetResultByRestId'].map(name=>'{queryId:"current-'+name+'",operationName:"'+name+'",operationType:"query",metadata:{featureSwitches:["known_feature","longform_notetweets_consumption_enabled"],fieldToggles:["withArticlePlainText"]}}').join(',')};
   const value=String(url).includes('/translation/service/translateTweet')?translation:root;
   if(pause)await pause;
   return {ok:true,json:async()=>value};
@@ -77,10 +78,60 @@ test('cross-origin and write requests cannot replace same-page session headers',
  const y=new p.w.XMLHttpRequest();y.open('POST','https://x.com/i/api/graphql/hash/CreateTweet');y.setRequestHeader('Authorization','write');y.setRequestHeader('x-csrf-token','write');y.send();
  p.send({type:'open',id:'123'});await tick();assert.equal(p.calls[1].options.headers[0][1],'test-only-token');
 });
+test('loadDefinitions tolerates reordered fields and single quotes, and retries stale cached queryId',async t=>{
+ let bundleVersion=1;
+ const p=setup(async url=>{
+  if(String(url).startsWith('https://abs.twimg.com/')){
+   const id=bundleVersion===1?'old-id':'fresh-id';
+   return {ok:true,text:async()=>`{operationName:'TweetResultByRestId',metadata:{fieldToggles:['withArticlePlainText'],featureSwitches:['known_feature']},queryId:'${id}',operationType:'query'}`};
+  }
+  if(bundleVersion===2 && String(url).includes('/old-id/')){
+   return {ok:false,status:400,json:async()=>({errors:[{message:'stale'}]})};
+  }
+  return {ok:true,json:async()=>({data:{tweetResult:{result:post('123')}}})};
+ });
+ t.after(p.close);p.session();
+ p.send({type:'open',id:'123'});await tick();
+ assert.equal(p.events.at(-1).type,'data');
+ assert.equal(p.events.at(-1).posts[0].id,'123');
+ bundleVersion=2;
+ p.send({type:'open',id:'123',token:'retry'});await tick();
+ assert.equal(p.events.at(-1).token,'retry');
+ assert.equal(p.events.at(-1).type,'data');
+ assert.ok(p.calls.some(c=>c.url.includes('/fresh-id/')));
+});
 test('the packaged extension has no background or tab-creation transport',()=>{
  const manifest=JSON.parse(fs.readFileSync('manifest.json','utf8'));assert.equal(manifest.background,undefined);
  assert.deepEqual(manifest.permissions,['storage']);
  for(const entry of manifest.content_scripts)for(const file of entry.js){
   const source=fs.readFileSync(file,'utf8');assert.doesNotMatch(source,/chrome\.tabs\.create|window\.open\(/);
  }
+});
+
+test('quote translation only uses the returned quote and has its own cache',async t=>{
+ const p=setup();t.after(p.close);p.session();
+ const main=post('123');main.quoted_status_result={result:post('456')};
+ p.setRoot({data:{tweetResult:{result:main}}});
+ p.send({type:'open',id:'123'});await tick();
+ p.send({type:'translate',quoted:true,id:'999'});await tick();
+ assert.match(p.calls.at(-1).url,/tweetId=456,/);
+ assert.equal(p.events.at(-1).quoted,true);
+ p.send({type:'translate'});await tick();
+ assert.match(p.calls.at(-1).url,/tweetId=123,/);
+ assert.equal(p.events.at(-1).quoted,undefined);
+});
+
+test('returning from a quote restores the original translation target without fetching again',async t=>{
+ const p=setup();t.after(p.close);p.session();
+ const main=post('123');main.quoted_status_result={result:post('456')};
+ p.setRoot({data:{tweetResult:{result:main}}});
+ p.send({type:'open',id:'123'});await tick();
+ p.setRoot({data:{tweetResult:{result:post('456')}}});
+ p.send({type:'open',id:'456',token:'child',parentToken:'test'});await tick();
+ const count=p.calls.length;
+ p.send({type:'back',token:'child'});await tick();
+ assert.equal(p.calls.length,count);
+ p.send({type:'translate'});await tick();
+ assert.match(p.calls.at(-1).url,/tweetId=123,/);
+ assert.equal(p.events.at(-1).token,'test');
 });

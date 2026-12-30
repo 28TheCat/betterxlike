@@ -2,6 +2,13 @@
 (() => {
   "use strict";
   const defaults = Object.freeze({ home: "native", search: "native", profile: "native", bookmarks: "grid", likes: "grid" });
+  const layoutDefaults = Object.freeze({ maxColumns: 4, gap: 16 });
+  function normalizeLayout(value) {
+    return {
+      maxColumns: [1, 2, 3, 4, 5].includes(value?.maxColumns) ? value.maxColumns : layoutDefaults.maxColumns,
+      gap: [8, 16, 24, 32].includes(value?.gap) ? value.gap : layoutDefaults.gap
+    };
+  }
   const reserved = new Set(["i", "home", "search", "explore", "notifications", "messages", "settings",
     "compose", "login", "logout", "signup", "account", "tos", "privacy", "grok", "premium",
     "communities", "jobs", "about", "download", "intent", "share", "help", "oauth"]);
@@ -18,5 +25,5 @@
     return Object.fromEntries(Object.entries(defaults).map(([key, fallback]) =>
       [key, ["native", "grid"].includes(value?.[key]) ? value[key] : fallback]));
   }
-  globalThis.BxlPages = Object.freeze({ defaults, pageType, normalize });
+  globalThis.BxlPages = Object.freeze({ defaults, layoutDefaults, normalizeLayout, pageType, normalize });
 })();

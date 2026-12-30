@@ -10,7 +10,7 @@
   const SIDEBAR_CONTENT = '[data-testid="SearchBox_Search_Input"], [data-testid="trend"], [data-testid="UserCell"]';
   const FOLLOW_CONTENT = '[data-testid="UserCell"], [data-testid="whoToFollow"], a[href*="/i/connect_people"]';
   const LOADING = '[role="progressbar"], [aria-busy="true"]';
-  const FOLLOW_TITLES = new Set(["팔로우 추천", "Who to follow", "You might like", "おすすめユーザー"]);
+  const FOLLOW_TITLES = new Set(["팔로우 추천", "Who to follow", "You might like", "おすすめユーザー", "推荐关注", "你可能喜欢"]);
   const ownedElements = new Set();
   // Wait for the saved setting before painting, so disabled users see no flash.
   let enabled = false;
@@ -36,6 +36,7 @@
   }
 
   const actionRows = new Map();
+  const profileCache = new WeakMap();
   const actionResize = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
     for (const { target, contentRect } of entries) {
       const state = actionRows.get(target);
@@ -67,21 +68,31 @@
   }
 
   function compactActions(row) {
-    row.setAttribute("data-bxl-actions", "compact");
+    if (row.getAttribute("data-bxl-actions") !== "compact") {
+      row.setAttribute("data-bxl-actions", "compact");
+    }
+    const keep = new Set();
     for (const label of row.querySelectorAll('button span, [role="button"] span, a[href] span')) {
       if (label.childElementCount) continue;
       const raw = label.textContent.trim();
       const count = parseCount(raw);
       if (count === null) continue;
       const short = count < 1000 ? String(count) : shortCount.format(count);
-      if (short !== raw) label.setAttribute("data-bxl-short-count", short);
+      if (short !== raw) {
+        keep.add(label);
+        if (label.getAttribute("data-bxl-short-count") !== short) {
+          label.setAttribute("data-bxl-short-count", short);
+        }
+      }
+    }
+    for (const label of row.querySelectorAll("[data-bxl-short-count]")) {
+      if (!keep.has(label)) label.removeAttribute("data-bxl-short-count");
     }
   }
 
   function classifyActions(row, narrow) {
     row.toggleAttribute("data-bxl-narrow-actions", narrow);
     for (const item of row.children) {
-      item.removeAttribute("data-bxl-action-kind");
       const has = selector => item.matches(selector) || item.querySelector(selector);
       let kind = null;
       if (has('[data-testid="reply"]')) kind = "reply";
@@ -91,7 +102,8 @@
       else if (has('[data-testid="bookmark"]')) kind = "bookmark";
       else if (has('[data-testid="analytics"]') || has('a[href*="/analytics"]')) kind = "analytics";
       else if (has('[data-testid*="grok" i], [aria-label*="Grok" i], [aria-label*="Ask Grok" i], [title*="Grok" i]')) kind = "grok";
-      if (kind) item.setAttribute("data-bxl-action-kind", kind);
+      if (kind && item.getAttribute("data-bxl-action-kind") !== kind) item.setAttribute("data-bxl-action-kind", kind);
+      else if (!kind && item.hasAttribute("data-bxl-action-kind")) item.removeAttribute("data-bxl-action-kind");
     }
   }
 
@@ -115,7 +127,6 @@
     }
     // Finish all width reads before changing any button visibility.
     for (const [row, narrow] of pending) {
-      resetActions(row);
       compactActions(row);
       classifyActions(row, narrow);
     }
@@ -134,7 +145,7 @@
     ownedElements.clear();
   }
 
-  function followRecommendations(cells) {
+  function followRecommendations(cells, tweets) {
     const result = new Set();
     let group = [];
     const flush = () => {
@@ -150,7 +161,7 @@
       group = [];
     };
     for (const cell of cells) {
-      if (cell.querySelector('article[data-testid="tweet"]')) flush();
+      if (tweets.has(cell)) flush();
       else group.push(cell);
     }
     flush();
@@ -180,9 +191,11 @@
     // People-only search results, empty profiles and profile headers retain X's
     // native layout until an actual tweet timeline is mounted.
     const candidates = new Map();
+    const articles = new Map();
     for (const article of primary.querySelectorAll('article[data-testid="tweet"]')) {
       const cell = article.closest('[data-testid="cellInnerDiv"]');
       if (!cell || !primary.contains(cell)) continue;
+      articles.set(cell, article);
       const parent = cell.parentElement;
       candidates.set(parent, (candidates.get(parent) || 0) + 1);
     }
@@ -283,17 +296,26 @@
     const covers = new Set();
     const avatars = new Set();
     const overlaps = new Set();
-    const handle = location.pathname.split('/')[1];
+    const handle = (location.pathname.split('/')[1] || "").toLowerCase();
     for (const header of profileHeaders) {
+      const cached = profileCache.get(header);
+      if (cached?.handle === handle) {
+        for (const element of cached.covers) covers.add(element);
+        for (const element of cached.avatars) avatars.add(element);
+        for (const element of cached.overlaps) overlaps.add(element);
+        continue;
+      }
+      const localCovers = new Set(), localAvatars = new Set(), localOverlaps = new Set();
+      // Collect per-header results so subsequent updates avoid geometry reads.
       for (const link of header.querySelectorAll('a[href]')) {
-        const path = new URL(link.href, location.href).pathname;
+        const path = new URL(link.href, location.href).pathname.toLowerCase();
         if (path === `/${handle}/header_photo`) {
-          covers.add(link);
+          localCovers.add(link);
           // Some X versions put the banner height on a separate wrapper.
-          if (link.parentElement.children.length === 1) covers.add(link.parentElement);
+          if (link.parentElement.children.length === 1) localCovers.add(link.parentElement);
         } else if (path === `/${handle}/photo`) {
-          avatars.add(link);
-          if (parseFloat(getComputedStyle(link).marginTop) < 0) overlaps.add(link);
+          localAvatars.add(link);
+          if (parseFloat(getComputedStyle(link).marginTop) < 0) localOverlaps.add(link);
           // X also renders the photo inside a percentage-sized outer frame.
           // Sizing only its link leaves the frame's height and negative margin
           // based on the expanded feed width, moving the photo off the banner.
@@ -305,10 +327,10 @@
             const photoOnly = frame.querySelectorAll('a[href]').length === 1 &&
               !frame.querySelector('button, [role="button"]');
             const ratio = parentWidth ? frameWidth / parentWidth : 0;
-            if (negativeMargin) overlaps.add(frame);
+            if (negativeMargin) localOverlaps.add(frame);
             if (photoOnly && (negativeMargin || frame.hasAttribute('data-bxl-profile-avatar') ||
               (ratio >= 0.2 && ratio <= 0.3))) {
-              avatars.add(frame);
+              localAvatars.add(frame);
               break;
             }
             if (negativeMargin || !photoOnly) break;
@@ -319,8 +341,12 @@
       for (const spacer of header.querySelectorAll('[style*="padding-bottom"]')) {
         const padding = spacer.style.paddingBottom;
         if (padding.endsWith('%') && Math.abs(parseFloat(padding) - 100 / 3) < 0.1 &&
-          spacer.parentElement.children.length <= 2) covers.add(spacer.parentElement);
+          spacer.parentElement.children.length <= 2) localCovers.add(spacer.parentElement);
       }
+      profileCache.set(header, { handle, covers: localCovers, avatars: localAvatars, overlaps: localOverlaps });
+      for (const element of localCovers) covers.add(element);
+      for (const element of localAvatars) avatars.add(element);
+      for (const element of localOverlaps) overlaps.add(element);
     }
     for (const [name, elements] of [["data-bxl-profile-cover", covers],
       ["data-bxl-profile-avatar", avatars], ["data-bxl-profile-overlap", overlaps]]) {
@@ -341,9 +367,9 @@
       cell.removeAttribute("data-bxl-cell");
       return false;
     });
-    const recommendations = followRecommendations(cells);
+    const recommendations = followRecommendations(cells, articles);
     for (const cell of cells) {
-      const tweet = cell.querySelector('article[data-testid="tweet"]');
+      const tweet = articles.get(cell);
       const suggestion = recommendations.has(cell) && !cell.matches(LOADING) && !cell.querySelector(LOADING);
       mark(cell, "data-bxl-cell", tweet ? "tweet" : suggestion ? "recommendation" : "other");
       if (!tweet) {
@@ -351,7 +377,7 @@
         cell.removeAttribute("data-bxl-thread");
       }
     }
-    layout.update(grid);
+    layout.update(grid, articles);
     fitActions(grid);
     videos.update(grid);
   }
@@ -362,9 +388,26 @@
 
   // Ignore our own data attributes; observing them would create an update loop.
   const observer = new MutationObserver(records => {
+    if (!useGrid()) {
+      if (document.documentElement.hasAttribute(FLAG)) schedule();
+      return;
+    }
+    const primary = document.querySelector('[data-testid="primaryColumn"]');
     for (const record of records) {
-      const target = record.target.parentElement;
-      const row = (record.target.nodeType === 1 ? record.target : target)?.closest('[role="group"]');
+      const element = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+      if (!element) continue;
+      if (primary && !primary.contains(element)) {
+        const relevant = '[data-testid="primaryColumn"], [data-testid="sidebarColumn"], ' + SIDEBAR_CONTENT + ', [data-bxl-sidebar]';
+        const mountsPrimary = record.type === "childList" && [...record.addedNodes, ...record.removedNodes].some(node =>
+          node.nodeType === 1 && (node.matches(relevant) || node.querySelector(relevant)));
+        if (!mountsPrimary) continue;
+      }
+      const header = element.closest("[data-bxl-profile-header]");
+      if (header) profileCache.delete(header);
+      if (record.type === "childList" || record.attributeName === "data-testid" || record.attributeName === "href") {
+        layout.invalidateConnectors(element);
+      }
+      const row = element.closest('[role="group"]');
       const state = actionRows.get(row);
       if (state && record.target === row && record.attributeName === "style") continue;
       if (state) state.dirty = true;
@@ -380,7 +423,10 @@
   });
   document.dispatchEvent(new CustomEvent("bxl-grid-ready"));
   addEventListener("popstate", schedule);
-  addEventListener("resize", schedule);
+  addEventListener("resize", () => {
+    for (const header of document.querySelectorAll("[data-bxl-profile-header]")) profileCache.delete(header);
+    schedule();
+  });
   if (window.navigation) window.navigation.addEventListener("navigatesuccess", schedule);
   function startWatching() {
     if (routeTimer) return;
@@ -411,15 +457,17 @@
   startWatching();
 
   try {
-    chrome.storage.local.get({ enabled: true, pageModes: BxlPages.defaults }, (settings) => {
+    chrome.storage.local.get({ enabled: true, pageModes: BxlPages.defaults, layoutOptions: BxlPages.layoutDefaults }, (settings) => {
       enabled = chrome.runtime.lastError ? true : settings.enabled !== false;
       pageModes = BxlPages.normalize(settings.pageModes);
+      layout.setOptions(BxlPages.normalizeLayout(settings.layoutOptions));
       schedule();
     });
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === "local" && (changes.enabled || changes.pageModes)) {
+      if (area === "local" && (changes.enabled || changes.pageModes || changes.layoutOptions)) {
         if (changes.enabled) enabled = changes.enabled.newValue !== false;
         if (changes.pageModes) pageModes = BxlPages.normalize(changes.pageModes.newValue);
+        if (changes.layoutOptions) layout.setOptions(BxlPages.normalizeLayout(changes.layoutOptions.newValue));
         schedule();
       }
     });

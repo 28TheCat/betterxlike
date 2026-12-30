@@ -13,6 +13,9 @@ const pageSettings = document.querySelector("#page-settings");
 const selects = [...pageSettings.querySelectorAll("select[data-page]")];
 const status = document.querySelector("#status");
 const tweetPopupToggle = document.querySelector('#tweet-popup');
+const maxColumns = document.querySelector("#max-columns");
+const gridGap = document.querySelector("#grid-gap");
+let layoutOptions = BxlPages.normalizeLayout();
 let tweetPopup = false;
 let enabled = false;
 let pageModes = BxlPages.normalize();
@@ -24,6 +27,8 @@ function render() {
   toggle.disabled = false;
   pageSettings.disabled = !enabled;
   for (const select of selects) select.value = pageModes[select.dataset.page];
+  maxColumns.value = String(layoutOptions.maxColumns);
+  gridGap.value = String(layoutOptions.gap);
   const count = Object.values(pageModes).filter(mode => mode === "grid").length;
   status.textContent = enabled && count
     ? message(count === 1 ? "statusGridOne" : "statusGrid", String(count))
@@ -42,7 +47,7 @@ function save(change, rollback) {
   });
 }
 
-chrome.storage.local.get({ enabled: true, pageModes: BxlPages.defaults, tweetPopup: false }, settings => {
+chrome.storage.local.get({ enabled: true, pageModes: BxlPages.defaults, tweetPopup: false, layoutOptions: BxlPages.layoutDefaults }, settings => {
   if (chrome.runtime.lastError) {
     status.textContent = message("statusLoadError");
     return;
@@ -50,6 +55,7 @@ chrome.storage.local.get({ enabled: true, pageModes: BxlPages.defaults, tweetPop
   enabled = settings.enabled !== false;
   tweetPopup = settings.tweetPopup === true;
   pageModes = BxlPages.normalize(settings.pageModes);
+  layoutOptions = BxlPages.normalizeLayout(settings.layoutOptions);
   render();
 });
 
@@ -64,6 +70,14 @@ for (const select of selects) select.addEventListener("change", () => {
   pageModes = { ...pageModes, [select.dataset.page]: select.value };
   save({ pageModes }, () => { pageModes = previous; });
 });
+
+for (const [select, key] of [[maxColumns, "maxColumns"], [gridGap, "gap"]]) {
+  select.addEventListener("change", () => {
+    const previous = layoutOptions;
+    layoutOptions = BxlPages.normalizeLayout({ ...layoutOptions, [key]: Number(select.value) });
+    save({ layoutOptions }, () => { layoutOptions = previous; });
+  });
+}
 
 tweetPopupToggle.addEventListener('change', () => {
   const previous = tweetPopup;

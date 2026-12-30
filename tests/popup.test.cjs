@@ -5,7 +5,7 @@ const path = require("node:path");
 const { JSDOM } = require("jsdom");
 const root = path.resolve(__dirname, "..");
 
-function setup({ enabled = true, pageModes, tweetPopup = false, readError = false, writeError = false, locale = "ko" } = {}) {
+function setup({ enabled = true, pageModes, tweetPopup = false, layoutOptions, readError = false, writeError = false, locale = "ko" } = {}) {
   const dom = new JSDOM(fs.readFileSync(path.join(root, "popup.html"), "utf8"), { runScripts: "outside-only" });
   const { window } = dom;
   const writes = [];
@@ -25,7 +25,7 @@ function setup({ enabled = true, pageModes, tweetPopup = false, readError = fals
     storage: { local: {
       get: (_, callback) => {
         window.chrome.runtime.lastError = readError ? { message: "read failed" } : undefined;
-        callback({ enabled, pageModes, tweetPopup });
+        callback({ enabled, pageModes, tweetPopup, layoutOptions });
         window.chrome.runtime.lastError = undefined;
       },
       set: (settings, callback) => {
@@ -57,6 +57,21 @@ test("popup reads settings and persists a toggle", (t) => {
   assert.equal(page.writes.length, 1);
   assert.equal(page.writes[0].enabled, false);
   assert.match(page.status.textContent, /기본 목록/);
+});
+
+test("column and spacing settings load and save together", t => {
+  const page = setup({ layoutOptions: { maxColumns: 5, gap: 24 } }); t.after(page.close);
+  const columns = page.window.document.querySelector('#max-columns');
+  const gap = page.window.document.querySelector('#grid-gap');
+  assert.equal(columns.value, '5');
+  assert.equal(gap.value, '24');
+  columns.value = '2';
+  columns.dispatchEvent(new page.window.Event('change'));
+  assert.equal(page.writes.at(-1).layoutOptions.maxColumns, 2);
+  assert.equal(page.writes.at(-1).layoutOptions.gap, 24);
+  gap.value = '8';
+  gap.dispatchEvent(new page.window.Event('change'));
+  assert.equal(page.writes.at(-1).layoutOptions.gap, 8);
 });
 
 test("popup reflects a saved disabled setting", (t) => {

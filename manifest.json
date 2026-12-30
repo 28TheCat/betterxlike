@@ -47,6 +47,11 @@
       ],
       "js": [
         "pages.js",
+        "layout-strategies.js",
+        "layout-history.js",
+        "layout-threads.js",
+        "layout-scroll.js",
+        "layout-measurements.js",
         "layout.js",
         "video.js",
         "content.js",

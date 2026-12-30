@@ -150,7 +150,7 @@ html[data-bxl-active] [data-bxl-layout="flow"] {
   display: grid !important;
   grid-template-columns: repeat(var(--bxl-columns, 4), minmax(0, 1fr)) !important;
   align-items: start !important;
-  gap: 16px !important;
+  gap: var(--bxl-gap, 16px) !important;
   height: auto !important;
   min-height: 0 !important;
   padding: 0 var(--bxl-padding, 16px) 32px !important;
@@ -276,18 +276,18 @@ html[data-bxl-active] [data-bxl-cell="tweet"] article[data-testid="tweet"] {
 }
 
 @container bxl-card (width < 360px) {
-  article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]) {
+  html[data-bxl-active] article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]) {
     flex-direction: column !important;
     align-items: stretch !important;
   }
 
   /* Reserve X's 20px line at 15px text, even if the name node is absent. */
-  article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]) > :first-child:not(:only-child),
-  article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]):has(> :only-child time)::before {
+  html[data-bxl-active] article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]) > :first-child:not(:only-child),
+  html[data-bxl-active] article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]):has(> :only-child time)::before {
     min-height: calc(4em / 3) !important;
   }
 
-  article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]):has(> :only-child time)::before {
+  html[data-bxl-active] article[data-testid="tweet"] [data-testid="User-Name"]:not([role="link"] [data-testid="User-Name"]):has(> :only-child time)::before {
     content: "";
   }
 }

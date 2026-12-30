@@ -6,7 +6,7 @@ const { JSDOM } = require("jsdom");
 
 const root = path.resolve(__dirname, "..");
 const source = fs.readFileSync(path.join(root, "content.js"), "utf8");
-const layoutSource = fs.readFileSync(path.join(root, "layout.js"), "utf8");
+const layoutSource = require("./layout-scripts.cjs");
 const stylesheet = fs.readFileSync(path.join(root, "content.css"), "utf8");
 
 function tweet(id) {

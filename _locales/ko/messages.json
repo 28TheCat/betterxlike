@@ -3,7 +3,7 @@
     "message": "Better X Likes"
   },
   "extensionDescription": {
-    "message": "X의 홈·검색·프로필·북마크·마음에 들어요를 1~4열 그리드로 표시하고, 화면별로 기본 목록을 선택할 수 있습니다."
+    "message": "X의 홈·검색·프로필·북마크·마음에 들어요를 1~5열 그리드로 표시하고, 화면별로 기본 목록을 선택할 수 있습니다."
   },
   "popupTagline": {
     "message": "X의 게시물을 한눈에."
@@ -69,7 +69,7 @@
     "message": "내 마음에 들어요 열기"
   },
   "gridSummary": {
-    "message": "그리드: 1~4열 · 사이드바 숨김 · 영상은 직접 재생"
+    "message": "그리드: 1~5열 · 사이드바 숨김 · 영상은 직접 재생"
   },
   "profileHint": {
     "message": "프로필 설정은 내 프로필과 다른 프로필에 적용"
@@ -86,6 +86,8 @@
   "readerOriginal": {
     "message": "X에서 열기"
   },
+  "readerBack": {"message": "이전 게시물로 돌아가기"},
+  "readerQuote": {"message": "인용 게시물 보기"},
   "readerClose": {
     "message": "닫기"
   },
@@ -98,6 +100,16 @@
   "readerTranslate": {
     "message": "번역 보기"
   },
+  "readerActionreply": {"message": "답글"},
+  "readerActionretweet": {"message": "재게시"},
+  "readerActionlike": {"message": "마음에 들어요"},
+  "readerActionbookmark": {"message": "북마크"},
+  "readerFrom": {"message": "{lang}에서 번역됨"},
+  "readerPrev": {"message": "이전 이미지"},
+  "readerNext": {"message": "다음 이미지"},
+  "readerFull": {"message": "원본 이미지 보기"},
+  "readerZoom": {"message": "확대/축소"},
+  "readerPhoto": {"message": "이미지 보기"},
   "readerShowOriginal": {
     "message": "원문 보기"
   },
@@ -106,5 +118,11 @@
   },
   "readerTranslationError": {
     "message": "번역을 불러오지 못했습니다. 다시 시도하거나 X에서 열기로 확인해 주세요."
+  },
+  "maxColumns": {
+    "message": "최대 열 수"
+  },
+  "gridGap": {
+    "message": "그리드 간격"
   }
 }

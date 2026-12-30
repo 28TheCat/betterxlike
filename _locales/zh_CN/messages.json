@@ -1,6 +1,6 @@
 {
   "extensionName": {"message": "Better X Likes"},
-  "extensionDescription": {"message": "以 1–4 列网格浏览 X 首页、搜索结果、个人主页、书签和喜欢，并可为每个页面单独选择默认列表布局。"},
+  "extensionDescription": {"message": "以 1–5 列网格浏览 X 首页、搜索结果、个人主页、书签和喜欢，并可为每个页面单独选择默认列表布局。"},
   "popupTagline": {"message": "一目了然地浏览 X 帖子。"},
   "gridEnabled": {"message": "启用网格布局"},
   "masterHint": {"message": "控制所有页面的总开关"},
@@ -20,17 +20,35 @@
   "statusLoadError": {"message": "无法加载设置，请重新打开弹出窗口。"},
   "openBookmarks": {"message": "打开我的书签"},
   "openLikes": {"message": "打开我喜欢的帖子"},
-  "gridSummary": {"message": "网格：1–4 列 · 隐藏侧边栏 · 点击播放视频"},
+  "gridSummary": {"message": "网格：1–5 列 · 隐藏侧边栏 · 点击播放视频"},
   "profileHint": {"message": "适用于自己的个人主页和其他用户的主页"},
   "tweetPopup": {"message": "在弹窗中打开帖子"},
   "tweetPopupHint": {"message": "保留列表和滚动位置，在弹窗中查看帖子内容。"},
   "readerTitle": {"message": "帖子"},
   "readerOriginal": {"message": "在 X 中打开"},
+  "readerBack": {"message": "返回上一条"},
+  "readerQuote": {"message": "查看引用帖"},
   "readerClose": {"message": "关闭"},
   "readerLoading": {"message": "正在加载帖子…"},
   "readerError": {"message": "无法加载此帖子。请在 X 中打开查看。"},
   "readerTranslate": {"message": "翻译帖子"},
+  "readerActionreply": {"message": "回复"},
+  "readerActionretweet": {"message": "转发"},
+  "readerActionlike": {"message": "点赞"},
+  "readerActionbookmark": {"message": "书签"},
+  "readerFrom": {"message": "翻译自 {lang}"},
+  "readerPrev": {"message": "上一张"},
+  "readerNext": {"message": "下一张"},
+  "readerFull": {"message": "查看原图"},
+  "readerZoom": {"message": "切换缩放"},
+  "readerPhoto": {"message": "查看图片"},
   "readerShowOriginal": {"message": "显示原文"},
   "readerTranslating": {"message": "正在翻译…"},
-  "readerTranslationError": {"message": "无法加载译文。请重试或在 X 中打开。"}
+  "readerTranslationError": {"message": "无法加载译文。请重试或在 X 中打开。"},
+  "maxColumns": {
+    "message": "列数上限"
+  },
+  "gridGap": {
+    "message": "网格间距"
+  }
 }

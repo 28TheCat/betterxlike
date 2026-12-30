@@ -22,3 +22,15 @@ test('quoted posts retain full text without recursively copying a quote chain',(
  t.quoted_status_result.result.quoted_status_result={result:tweet('3')};
  const result=adapter.normalize(t);assert.equal(result.quote.text,'Full quoted text');assert.equal(result.quote.quote,null);
 });
+
+test('note links, attachment URLs and quote permalinks stay distinct',()=>{
+ const t=tweet('1',null,'See https://t.co/link https://t.co/photo https://t.co/quote');
+ t.note_tweet.note_tweet_results.result.entity_set={urls:[{url:'https://t.co/link',display_url:'example.com',expanded_url:'https://example.com/article'}]};
+ t.legacy.entities={media:[{type:'photo',url:'https://t.co/photo',media_url_https:'https://pbs.twimg.com/img'}]};
+ t.quoted_status_result={result:tweet('2')};
+ t.legacy.quoted_status_permalink={url:'https://t.co/quote'};
+ const post=adapter.normalize(t);
+ assert.equal(post.links[0].href,'https://example.com/article');
+ assert.equal(post.mediaLinks[0],'https://t.co/photo');
+ assert.equal(post.quoteLink,'https://t.co/quote');
+});
